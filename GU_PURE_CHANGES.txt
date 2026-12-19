@@ -1,0 +1,15 @@
+GU Pure profile (ML_GU_PURE=1, set in .github/workflows/build.yml)
+
+Guild Style keeps GU's own animations, effects, sounds, voices and combo graph.
+Only three World moves take over: Foresight Slash, Special Sheathe (+ Iai Slash / Iai Spirit Slash)
+and Spirit Thrust -> Spirit Helm Breaker. There is no separate World Style hunting style.
+
+The full list of changes is in PATCH_NOTES.md. Source map:
+- gu_adapter.c: pose swaps, Spirit chain swap, weapon-placement gate (attachment_motion) are off in this profile.
+- world_command_driver.inc (world_route): only Foresight (node 28), Spirit Thrust (45) and Special Sheathe (61)
+  are entered; every other follow-up hands back to GU native actions.
+- world_adapter.inc (world_request): GU's own attack requests are not swallowed; only the R+A / R+B / R+X chords are held.
+- world_style_save.c / world_style_menu.c: no style row, no save hooks, stock layout.
+- gu_fx_log.inc + world_simple_fx.inc (gu_splash_tick): ground effects built from GU's own effects.
+- build flags: ML_GU_PURE=1, ML_GU_FX_LOG=0 (set 1 only for a debug build that logs effects).
+Unchanged: Forgiving Recovery timing changes from FORGIVING_RECOVERY_CHANGES.txt.

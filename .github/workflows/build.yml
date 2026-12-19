@@ -1,0 +1,172 @@
+name: Build MHGU Iai LS Guild Style
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, master]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  RECOMP_ZIP: MHGU_WORLD_STYLE_v1.3_Recomp.zip
+  TOOLCHAIN_DIR: ${{ github.workspace }}/.toolchain
+  # The plugin's rust-toolchain.toml says channel = "nightly" (= newest nightly).
+  # This env var overrides it so the pinned nightly is the one actually used.
+  RUSTUP_TOOLCHAIN: nightly-2026-10-24
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Locate and extract the source ZIP
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Find the uploaded source ZIP by pattern, so dots vs underscores in the
+          # file name (phone uploads often rename them) don't matter.
+          mapfile -t zips < <(find . -maxdepth 1 -type f -iname '*.zip' \
+            ! -iname '*Recomp*' ! -iname '*CustomBuild*' | sort)
+          echo "Candidate source ZIPs: ${zips[*]:-none}"
+          if [ "${#zips[@]}" -eq 0 ]; then
+            if [ -f prepare.py ] && [ -d 01_plugins/mhw_ls_rebuild ]; then
+              echo "No ZIP found, but the source is already in the repo root; using it."
+              echo "SOURCE_DIR=$GITHUB_WORKSPACE" >> "$GITHUB_ENV"
+              exit 0
+            fi
+            echo "ERROR: no source ZIP in the repository root."; ls -la; exit 1
+          fi
+          if [ "${#zips[@]}" -gt 1 ]; then
+            echo "ERROR: more than one candidate ZIP; keep only the source ZIP in the repo root."; exit 1
+          fi
+          rm -rf extracted-source && mkdir extracted-source
+          unzip -q "${zips[0]}" -d extracted-source
+          P="$(find extracted-source -maxdepth 3 -name prepare.py -print -quit)"
+          if [ -z "$P" ]; then
+            echo "ERROR: prepare.py not found inside ${zips[0]}"
+            find extracted-source -maxdepth 3 | head -50; exit 1
+          fi
+          SRC="$(cd "$(dirname "$P")" && pwd)"
+          test -d "$SRC/01_plugins/mhw_ls_rebuild" || { echo "ERROR: plugin folder missing in $SRC"; exit 1; }
+          echo "SOURCE_DIR=$SRC" >> "$GITHUB_ENV"
+          echo "Using source directory: $SRC"
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Set up Rust nightly
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: nightly-2026-10-24
+          components: rust-src
+
+      - name: Cache cargo-mhgu-forge
+        id: forge-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cargo/bin/cargo-mhgu-forge
+          key: forge-1.5.0-${{ runner.os }}-nightly-2026-10-24
+
+      - name: Install cargo-mhgu-forge
+        if: steps.forge-cache.outputs.cache-hit != 'true'
+        run: cargo install cargo-mhgu-forge --version 1.5.0 --locked
+
+      - name: Cache ARM GNU toolchain
+        id: arm-cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.TOOLCHAIN_DIR }}
+          key: arm-gcc-15.2.1-1.1-linux-x64
+
+      - name: Install ARM GNU toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$TOOLCHAIN_DIR"
+          if [ "${{ steps.arm-cache.outputs.cache-hit }}" != "true" ]; then
+            curl -fL --retry 3 \
+              https://github.com/xpack-dev-tools/arm-none-eabi-gcc-xpack/releases/download/v15.2.1-1.1/xpack-arm-none-eabi-gcc-15.2.1-1.1-linux-x64.tar.gz \
+              -o "$RUNNER_TEMP/arm-gcc.tar.gz"
+            tar -xzf "$RUNNER_TEMP/arm-gcc.tar.gz" -C "$TOOLCHAIN_DIR"
+          fi
+          echo "$TOOLCHAIN_DIR/xpack-arm-none-eabi-gcc-15.2.1-1.1/bin" >> "$GITHUB_PATH"
+          "$TOOLCHAIN_DIR/xpack-arm-none-eabi-gcc-15.2.1-1.1/bin/arm-none-eabi-gcc" --version
+
+      - name: Cache v1.3 player package
+        id: recomp-cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.RECOMP_ZIP }}
+          key: recomp-v1.3
+
+      - name: Download matching v1.3 player package
+        if: steps.recomp-cache.outputs.cache-hit != 'true'
+        run: |
+          curl -fL --retry 3 \
+            https://github.com/CDD0321/MHGU-WORLD-STYLE-LONG-SWORD/releases/download/v1.3/MHGU_WORLD_STYLE_v1.3_Recomp.zip \
+            -o "$RECOMP_ZIP"
+          ls -l "$RECOMP_ZIP"
+
+      - name: Recover release-specific attachment data
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$SOURCE_DIR"
+          python prepare.py "$GITHUB_WORKSPACE/$RECOMP_ZIP"
+          test -s .cache/mhw_ls_animation_port/attachment_data.h
+
+      - name: Build plugin and check relocations
+        shell: bash
+        env:
+          ML_WORLD_COMBAT: '1'
+          ML_WORLD_INPUT_VM: '1'
+          ML_WORLD_PRESENTATION: '1'
+          ML_GU_PURE: '1'
+          ML_GU_FX_LOG: '0'   # '1' = debug build (logging slows play); keep 0 for normal use
+        run: |
+          set -euo pipefail
+          export ML_GU_PURE=1
+          export ML_GU_FX_LOG=0
+          unset ML_ANIMATION_PREVIEW ML_ATTACHMENT_PREVIEW ML_WORLD_AUDIO_PROBE ML_WORLD_FX_PROBE
+          cd "$SOURCE_DIR/01_plugins/mhw_ls_rebuild"
+          rustc --version
+          cargo forge build --release
+          python ../../tools/check_relocations.py mhw_ls_rebuild.nro
+
+      - name: Repack installable mod ZIP
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          cd "$SOURCE_DIR"
+          python repack.py "$GITHUB_WORKSPACE/$RECOMP_ZIP" \
+            01_plugins/mhw_ls_rebuild/mhw_ls_rebuild.nro \
+            "$GITHUB_WORKSPACE/dist/MHGU_Iai_LS_Guild_Style_CustomBuild.zip"
+          cp 01_plugins/mhw_ls_rebuild/mhw_ls_rebuild.nro "$GITHUB_WORKSPACE/dist/"
+
+      # archive: false uploads the mod ZIP as-is (no zip-inside-a-zip), so the Actions
+      # page offers MHGU_Iai_LS_Guild_Style_CustomBuild.zip directly. The artifact is named
+      # after the file; only a single file can be uploaded this way.
+      - name: Upload mod ZIP
+        uses: actions/upload-artifact@v7
+        with:
+          path: dist/MHGU_Iai_LS_Guild_Style_CustomBuild.zip
+          archive: false
+          if-no-files-found: error
+
+      - name: Upload plugin only (optional)
+        uses: actions/upload-artifact@v7
+        with:
+          path: dist/mhw_ls_rebuild.nro
+          archive: false
+          if-no-files-found: error
