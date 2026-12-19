@@ -24,14 +24,34 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
-      - name: Check out repository
-        uses: actions/checkout@v4
-        with:
-          # Fetch the branch by name instead of one exact commit SHA. This avoids
-          # "fatal: couldn't find remote ref <sha>" when the run starts before the
-          # new commit has fully synced on GitHub (common after big web uploads).
-          ref: ${{ github.ref_name }}
-          fetch-depth: 1
+      # actions/checkout only supports SHA-1 repositories. This repo uses SHA-256
+      # object hashing ("mismatched algorithms: client sha1; server sha256"), so we
+      # check it out manually with a SHA-256 git repo instead.
+      - name: Check out repository (SHA-256 compatible)
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          BRANCH: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          git --version
+          git init --object-format=sha256 "$GITHUB_WORKSPACE"
+          cd "$GITHUB_WORKSPACE"
+          git remote add origin "https://github.com/${REPO}.git"
+          AUTH="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          echo "::add-mask::$AUTH"
+          for i in 1 2 3 4 5; do
+            if git -c "http.extraheader=AUTHORIZATION: basic $AUTH" \
+                 fetch --no-tags --depth=1 origin "refs/heads/${BRANCH}"; then
+              break
+            fi
+            [ "$i" -eq 5 ] && { echo "ERROR: fetch failed after 5 tries"; exit 1; }
+            echo "Fetch failed, retrying in 10s..."; sleep 10
+          done
+          git checkout --force -B "$BRANCH" FETCH_HEAD
+          git log -1 --oneline
+          ls -la
 
       - name: Locate and extract the source ZIP
         shell: bash
