@@ -26,6 +26,12 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
+        with:
+          # Fetch the branch by name instead of one exact commit SHA. This avoids
+          # "fatal: couldn't find remote ref <sha>" when the run starts before the
+          # new commit has fully synced on GitHub (common after big web uploads).
+          ref: ${{ github.ref_name }}
+          fetch-depth: 1
 
       - name: Locate and extract the source ZIP
         shell: bash
