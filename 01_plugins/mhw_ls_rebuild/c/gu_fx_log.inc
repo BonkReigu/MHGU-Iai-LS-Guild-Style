@@ -21,6 +21,7 @@ static unsigned gu_fx_state,gu_fx_count;
 static const unsigned gu_splash_ids[GU_SPLASH_N]={0x65,0xd3,0xd2,0xd5,0xcb,0xfb,0xfc,0x65,0x6a,0xd,0x64,0xcf,0x104,0,0};
 static struct {void *handle; u32 group; unsigned valid; unsigned char request[0x110] __attribute__((aligned(16)));} gu_splash_cap[GU_SPLASH_N];
 static void *gu_splash_manager;
+static unsigned gu_splash_own; /* set while the mod spawns, so its requests are not saved */
 static const float *gu_splash_origin; /* optional fixed spawn point (world-space requests) */
 static unsigned gu_req_dumps[3];
 static void gu_splash_store(unsigned i,void *handle,u32 group,void *request)
@@ -54,7 +55,7 @@ static void gu_find_handle(void *a,void *handle,unsigned bank)
 static uptr gu_fx_hook(void *a,void *handle,u32 group,u32 uid,void *request,uptr extra)
 {
     /* Copy before the native call: it may consume the request. */
-    if(a && request && handle && word(a,0x13cc) && uid<0x2000 && local_guild(a) &&
+    if(!gu_splash_own && a && request && handle && word(a,0x13cc) && uid<0x2000 && local_guild(a) &&
        (uid<0x80?word(a,0x3304):gu_bank_common(uid)?word(a,0x1358):0)==(u32)(uptr)handle){
         /* Only the hunter's own banks: GU also spawns effects for other characters, whose
          * requests use other handles and must never be replayed on this hunter. */
@@ -134,6 +135,8 @@ static unsigned gu_splash_synth(void *a,unsigned uid)
     if(src<GU_SPLASH_N){ /* carry over GU's latest terrain-related words */
         w12=word(gu_splash_cap[src].request,12);
         w228=word(gu_splash_cap[src].request,228);
+    }else if(weapon&&gu_splash_cap[14].valid){
+        w12=word(gu_splash_cap[14].request,12);
     }
     /* Words that were identical in every GU request captured so far (scale 1.0, colours,
      * -1 markers, static pointers). init normally sets them; this makes sure. */
@@ -144,10 +147,17 @@ static unsigned gu_splash_synth(void *a,unsigned uid)
         {176,0xffffffffu},{180,0xffffffffu},{184,0xffffffffu},{188,0x3f800000u},{224,0x0073b7e0u},
         {236,0x0073b728u},{252,0x0073b75cu},{268,0x0051d1c8u}};
     for(unsigned k=0;k<sizeof(base)/sizeof(base[0]);++k)put(request,base[k][0],base[k][1]);
-    put(request,8,2);put(request,12,w12);put(request,20,0);
+    put(request,8,2);put(request,12,w12);
+    /* World-space at the hunter's feet. Without a position the effect appears
+     * at the middle of the area. */
+    put(request,20,1);
+    for(unsigned k=0;k<3;++k)set_real(request,32+4*k,gu_splash_origin?gu_splash_origin[k]:real(a,0x40+4*k));
+    put(request,44,0);
     put(request,228,w228);put(request,256,w228);
     uptr *vt=*(uptr **)a;
+    gu_splash_own=1;
     uptr effect=((uptr (*)(void *,void *,u32,u32,void *,uptr))vt[0x138/4])(a,handle,1,uid,request,word(a,0x3310));
+    gu_splash_own=0;
     ((void (*)(void *))(main_base+0x40b50))(request);
     log_event("gu_splash",uid,0x1000|(u32)(effect!=0),u16(a,MOTION),(u32)(real(a,FRAME)*100));
     if(!effect)log_event("gu_synth_zero",uid,(u32)(uptr)handle,word(request,0),word(request,16));
@@ -159,10 +169,14 @@ static unsigned gu_splash_spawn(void *a,unsigned index,unsigned uid)
     /* A captured GU request of exactly this effect, still valid for this hunter's bank. */
     unsigned weapon=uid<0x80;
     u32 expected=weapon?word(a,0x3304):gu_bank_common(uid)?word(a,0x1358):0;
-    if(index>=13||!gu_splash_cap[index].valid||
-       *(void **)(main_base+0x18509e8)!=gu_splash_manager||
-       (u32)(uptr)gu_splash_cap[index].handle!=expected)
-        return gu_splash_synth(a,uid); /* otherwise build the request from scratch */
+    if(*(void **)(main_base+0x18509e8)!=gu_splash_manager)return gu_splash_synth(a,uid);
+    if(index>=13||!gu_splash_cap[index].valid||(u32)(uptr)gu_splash_cap[index].handle!=expected){
+        /* Not played yet here: reuse the latest request of the same bank (it has
+         * this area's terrain colour) with the wanted id. */
+        index=weapon?13:14;
+        if(!gu_splash_cap[index].valid||(u32)(uptr)gu_splash_cap[index].handle!=expected)
+            return gu_splash_synth(a,uid); /* otherwise build the request from scratch */
+    }
     unsigned char request[0x110] __attribute__((aligned(16)));
     for(unsigned k=0;k<0x110;k+=4)put(request,k,word(gu_splash_cap[index].request,k));
     if(word(request,20)&1){ /* world-space request: put it at the hunter's feet */
@@ -170,8 +184,10 @@ static unsigned gu_splash_spawn(void *a,unsigned index,unsigned uid)
         put(request,44,0);
     }
     uptr *vt=*(uptr **)a;
+    gu_splash_own=1;
     uptr effect=((uptr (*)(void *,void *,u32,u32,void *,uptr))vt[0x138/4])
         (a,gu_splash_cap[index].handle,gu_splash_cap[index].group,uid,request,word(a,0x3310));
+    gu_splash_own=0;
     log_event("gu_splash",uid,(u32)(effect!=0)|(word(request,20)<<8),u16(a,MOTION),(u32)(real(a,FRAME)*100));
     return effect!=0;
 }
