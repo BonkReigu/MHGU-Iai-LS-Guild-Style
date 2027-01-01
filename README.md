@@ -1,8 +1,20 @@
 # MHGU Iai LS Guild Style
 
-A Guild Style–only edition of the *Monster Hunter World: Iceborne* Long Sword mod for Monster Hunter Generations Ultimate. Guild Style keeps its own animations, effects, sounds and combo graph. Only a small set of World moves is added on top, plus extra ground effects.
+A Guild Style–only edition of the *Monster Hunter World: Iceborne* Long Sword mod for Monster Hunter Generations Ultimate. Guild Style keeps its own animations, effects, sounds and combo graph. Only a small set of World moves is added on top, plus extra ground effects and some hit feedback tuning.
 
-> **This is a modified version of someone else's work.** The moveset, animations, plugin and almost everything in this package were created by the original authors listed under [Credits](#credits). This edition only narrows the mod down to Guild Style and adds ground effects. Please support the original mod.
+> **This is a modified version of someone else's work.** The moveset, animations, plugin and almost everything in this package were created by the original authors listed under [Credits](#credits). This edition only narrows the mod down to Guild Style, adds ground effects and tunes a few hits. Please support the original mod.
+
+## Contents
+
+- [What this edition changes](#what-this-edition-changes)
+- [Moves](#moves)
+- [Hit feedback](#hit-feedback)
+- [Ground effects](#ground-effects)
+- [Installation](#installation)
+- [Troubleshooting](#troubleshooting)
+- [Building from source](#building-from-source)
+- [Credits](#credits)
+- [License](#license)
 
 ## What this edition changes
 
@@ -30,6 +42,14 @@ Buttons use the in-game labels. Press buttons joined by **+** together.
 | Spirit Helm Breaker | Land Spirit Thrust with a white, yellow or red Spirit Gauge. Once airborne, press **X**, **A** or **R** to start the downward slash animation early, or wait and it starts automatically. |
 
 Everything else uses the normal GU controls and moves.
+
+## Hit feedback
+
+| Change | Details |
+| --- | --- |
+| Spirit Thrust | Shorter hitstop (0.12 s, was 0.30 s) and a hitbox radius 1.4 times larger |
+| Spirit Helm Breaker | About 1.4 times wider blade trace on the downward slash |
+| Screen shake | A short shake on each Helm Breaker slam hit, stronger on the last. Spirit Thrust has none |
 
 ## Ground effects
 
@@ -62,13 +82,17 @@ If your setup does not detect the mod, rename the folder to `MHGU_WORLD_STYLE`, 
 
 ### Compatibility
 
-This edition has been tested **only on Khorne's native Android GU Recomp port**. It has not been tested on Windows MHGURecomp (the original mod's target was MHGU 1.4.0 with MHGURecomp 0.21.0), on other versions, in multiplayer, or together with other mods. Back up your save.
+This edition is made for Khorne's native Android GU Recomp port. Back up your save.
 
 ## Troubleshooting
 
 - **A ground effect is missing or looks wrong.** Make a debug build (set `ML_GU_FX_LOG` to `'1'` in `.github/workflows/build.yml`), reproduce it, and send the game log lines that start with `ML_REBUILD:`. Debug builds log every effect and run slower, so go back to `'0'` for normal play.
 - **The game does not see the mod.** See the folder-name note under Installation.
 - **A move feels off after another attack.** The World input windows are still read against GU's clip frames. Report the attack before it and the move that misbehaved.
+
+## Building from source
+
+The source is in [`01_plugins/mhw_ls_rebuild`](01_plugins/mhw_ls_rebuild/). Building needs the matching `MHGU_WORLD_STYLE_v1.3_Recomp.zip` from the original release, because the animation attachment data is recovered from it (`prepare.py`). See [BUILD.txt](BUILD.txt) (Chinese) and [GITHUB_BUILD_GUIDE.md](GITHUB_BUILD_GUIDE.md). The included GitHub workflow builds with `ML_GU_PURE=1` and produces `MHGU_Iai_LS_Guild_Style_CustomBuild.zip` (a direct download from the run's Artifacts list), which contains the `MHGU_Iai_LS_Guild_Style` folder. Keep `ML_GU_FX_LOG` at `0` for normal play, because `1` is a debug build with slower logging. [PATCH_NOTES.md](PATCH_NOTES.md) lists every change in this edition.
 
 ## Credits
 
@@ -79,14 +103,10 @@ This edition has been tested **only on Khorne's native Android GU Recomp port**.
 - Everyone who tested the original mod and shared feedback.
 - The game and all original assets belong to **CAPCOM**. This is a fan modification with no affiliation to CAPCOM or the original authors.
 
-This edition only adds the Guild Style–only profile (`ML_GU_PURE`), the added ground effects, a few combo and sheathe fixes, and small stability and performance changes. The rest of the code and assets come from the original authors.
+This edition only adds the Guild Style–only profile (`ML_GU_PURE`), the added ground effects, the hit feedback tuning, a few combo and sheathe fixes, and small stability and performance changes. The rest of the code and assets come from the original authors.
 
 ## License
 
 The code in this project is under the **Mulan Permissive Software License, Version 2 (Mulan PSL v2)**. Akumi-xu's original code, 幼刀CDD's v1.3 code and this edition's changes are all offered under it. See [LICENSE](LICENSE) and [NOTICE.md](NOTICE.md). Both files are also included in the built mod zip. Anyone redistributing must include the license and keep the copyright, patent, trademark and disclaimer notices. If the English and Chinese texts of the license differ, the Chinese text prevails (section 6). **The license does not cover CAPCOM's game assets.** The source here does not include them, but the built zip contains game-derived data from the original v1.3 package, so see NOTICE.md before redistributing it.
 
 The license covers the authors' own work. The game, its animations, sounds and other assets belong to **CAPCOM**, and nothing here grants rights to them.
-
-## Building from source
-
-The source is in [`01_plugins/mhw_ls_rebuild`](01_plugins/mhw_ls_rebuild/). Building needs the matching `MHGU_WORLD_STYLE_v1.3_Recomp.zip` from the original release, because the animation attachment data is recovered from it (`prepare.py`). See [BUILD.txt](BUILD.txt) (Chinese) and [GITHUB_BUILD_GUIDE.md](GITHUB_BUILD_GUIDE.md). The included GitHub workflow builds with `ML_GU_PURE=1` and produces `MHGU_Iai_LS_Guild_Style_CustomBuild.zip` (a direct download from the run's Artifacts list), which contains the `MHGU_Iai_LS_Guild_Style` folder. Keep `ML_GU_FX_LOG` at `0` for normal play, because `1` is a debug build with slower logging. [PATCH_NOTES.md](PATCH_NOTES.md) lists every change in this edition.
