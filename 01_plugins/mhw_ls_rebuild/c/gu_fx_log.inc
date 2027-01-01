@@ -181,6 +181,14 @@ static unsigned gu_splash_play(void *a,unsigned index)
 }
 static void gu_fx_log_tick(void *a)
 {
+    /* Saved GU requests hold data from the area they were played in. The effect
+     * manager can survive a quest change, so also drop them after a loading
+     * break or an area change. */
+    static void *seen_actor;
+    static unsigned seen_area,seen_sample;
+    if(a!=seen_actor||byte(a,AREA)!=seen_area||sample_sequence-seen_sample>8)
+        for(unsigned i=0;i<GU_SPLASH_N;++i)gu_splash_cap[i].valid=0;
+    seen_actor=a;seen_area=byte(a,AREA);seen_sample=sample_sequence;
     if(gu_fx_state || !word(a,0x13cc))return;
     gu_fx_state=1;
     uptr *vt=*(uptr **)a;
