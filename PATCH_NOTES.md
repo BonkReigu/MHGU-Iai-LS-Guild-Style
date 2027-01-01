@@ -47,8 +47,10 @@ Moveset, inputs, damage and combo timing for the three moves are the same as in 
 - If a setup doesn't detect the renamed folder `MHGU_Iai_LS_Guild_Style`, rename it to `MHGU_WORLD_STYLE`.
 - The World input windows are read against GU clip frames, so a chord can feel early or late after some GU attacks.
 
-## Hit feel tuning
+## Hit feedback tuning
 - Spirit Thrust (into Helm Breaker) hitstop: 0.30 s to 0.12 s.
 - Spirit Thrust hitbox radius x1.4. Helm Breaker downward slash trace radii x1.4.
 - Camera shake on each Helm Breaker slam hit (heavier on the last).
 
+## Foresight Slash and Iai counters
+- The counter window of Foresight Slash, Iai Slash and Iai Spirit Slash opens as soon as the move is triggered, not when its animation binds.

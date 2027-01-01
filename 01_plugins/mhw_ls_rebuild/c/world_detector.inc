@@ -24,6 +24,8 @@ static void world_detector_spawn(void *a,unsigned index,float seconds)
 }
 static void world_detector_begin(void *a)
 {
+    /* A move can counter before its clip binds: keep that result. */
+    if(world_counter_seen)return;
     world_detector_clear();
     if(world.move==W_SMALL)world_detector_spawn(a,0,.12f);
     else if(world.move==W_BIG)world_detector_spawn(a,0,.25f);
@@ -42,6 +44,9 @@ static void world_counter_accept(void *a,unsigned type)
 {
     if(world_counter_seen)return;
     world_counter_seen=1;
+    /* Record it now: an interrupt before the clip binds must not be
+     * charged as a missed Iai Spirit Slash. */
+    world.counter_success=1;
 #if ML_WORLD_PRESENTATION
     /* World shell 11's accepted contact calls group 2004, record 0
      * (request 25510). A swing or an outgoing sword hit cannot trigger it. */
@@ -60,8 +65,11 @@ static unsigned world_counter_type(unsigned type)
 static void world_detect_attack(void *manager,void *attack,void *a)
 {
     if(a==(void *)(uptr)world.actor&&local_guild(a)&&world.epoch==byte(a,AREA)&&
-       (int16_t)u16(a,HP)>0&&!world_counter_seen&&world.move&&world_bound&&
-       u16(a,MOTION)==0x500+world.slot&&world_counter_type(byte(attack,0x3a))&&
+       (int16_t)u16(a,HP)>0&&!world_counter_seen&&world.move&&
+       /* Counters work from the request, before the clip is bound. */
+       (world_bound?u16(a,MOTION)==0x500+world.slot:
+        (world.move==W_FORESIGHT||world.move==W_SMALL||world.move==W_BIG)&&
+        u16(a,STATE)==16&&u16(a,ACTION)==w_action(world.move))&&world_counter_type(byte(attack,0x3a))&&
        /* Native16938c identifies monster ownership through either collider
         * owner kind10 or originating owner kind6e (monster projectiles). */
        (byte(attack,0x10)==1||byte(attack,0x6e)==1)&&

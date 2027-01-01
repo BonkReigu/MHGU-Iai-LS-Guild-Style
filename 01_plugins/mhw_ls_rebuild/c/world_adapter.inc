@@ -281,6 +281,10 @@ static u32 world_damage(void *a)
             *(unsigned char *)((uptr)a+0x31e0)=0;
         }
     }
+    /* A counter that landed before the clip bound must cancel the hit too. */
+    if(eligible&&world.move&&!world_bound&&world_counter_seen&&u16(a,STATE)==16&&
+       u16(a,ACTION)==w_action(world.move))
+        *(unsigned char *)((uptr)a+0x31e0)=0;
     /* Native insertions use GU actions. Match both the action and its live
      * slot. Never transfer a departing private clip's flag to the next move. */
     if(!ML_GU_PURE&&eligible&&!world.move&&u16(a,STATE)==16){
@@ -602,6 +606,9 @@ static void world_commit(void *a,WDecision d)
         world_entry_start=d.motion_contract?d.start:0;world_entry_speed=d.motion_contract?d.speed:1;
         put(a,HEADING,d.heading);put(a,TARGET,d.heading);
         if(d.kind==W_ENTER)virtual_request(a,16,w_action(d.move),0);
+        /* Open the counter now (Foresight and both Iai slashes); it restarts
+         * on bind. Other moves spawn no detector. */
+        if(d.kind==W_ENTER)world_detector_begin(a);
         log_event("world_enter",(u32)(uptr)a,d.move,d.source,d.slot);
     }else if(d.kind==W_NATIVE){
         log_event("world_native_follow",(u32)(uptr)a,d.native_action,u16(a,MOTION),(u32)real(a,FRAME));
