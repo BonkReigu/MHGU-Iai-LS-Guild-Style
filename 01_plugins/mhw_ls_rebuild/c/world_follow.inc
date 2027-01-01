@@ -95,6 +95,11 @@ static void world_contact_stop(void *manager,void *attack)
        (uptr)attack!=(uptr)world.actor+0x3020||byte(attack,0x6e)||(word(attack,0x30)&8)==0)return;
     void *a=(void *)(uptr)world.actor;
     if(!local_guild(a)||world.epoch!=byte(a,AREA))return;
+    /* Shake on the Spirit Thrust hit and the Iai Spirit Slash's cut. */
+    if(world_owns_weapon_hit(attack)){
+        if(world_hit==65)world_shake_start(9.f,8);
+        else if(world.move==W_BIG)world_shake_start(12.f,10);
+    }
     float seconds=world_blade_pause(a,attack);
     if(seconds<0)return;
     unsigned timer=0;
@@ -351,7 +356,7 @@ static unsigned world_burst(void *a,WFollow *job,const float *point)
         /* Small shake per slam hit, a heavier one on the last. */
         if(job->emitted==6)world_shake_start(14.f,12);
         else world_shake_start(6.f,4);
-    }
+    }else world_shake_start(7.f,5); /* Iai Spirit Slash's delayed hits */
     /* World21253a6 starts regeneration with the first emitted shell, rather
      * than the earlier zero-damage blade contact. */
     if(job->kind==1&&job->emitted==0)world_helm_regen=job->tier==3?15:10;
