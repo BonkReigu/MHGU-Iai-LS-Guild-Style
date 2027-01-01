@@ -45,11 +45,13 @@ Everything else uses the normal GU controls and moves.
 
 ## Hit feedback
 
-| Change | Details |
+| Move | Changes |
 | --- | --- |
-| Spirit Thrust | Shorter hitstop (0.12 s, was 0.30 s) and a hitbox radius 1.4 times larger |
-| Spirit Helm Breaker | About 1.4 times wider blade trace on the downward slash |
-| Screen shake | A short shake on each Helm Breaker slam hit, stronger on the last. Spirit Thrust has none |
+| Spirit Thrust | Shorter hitstop (0.12 s, was 0.30 s), hitbox radius 1.4 times larger, screen shake on hit |
+| Spirit Helm Breaker | About 1.4 times wider blade trace on the downward slash, screen shake on each slam hit (stronger on the last) |
+| Foresight Slash | Counter opens as soon as the move is triggered |
+| Iai Slash | Counter opens as soon as the move is triggered |
+| Iai Spirit Slash | Counter opens as soon as the move is triggered, screen shake on the slash and its delayed hits |
 
 ## Ground effects
 
@@ -66,7 +68,8 @@ The World clips have no ground effects of their own, so this edition plays GU's 
 How it works, and its limits:
 
 - The plugin copies GU's own effect requests from your hunter, so size, attachment and terrain colour match the stock game. Requests from other characters are ignored.
-- If GU has not played a given effect yet since loading, the plugin builds an equivalent request itself. That first use can look slightly different, for example in terrain colour. Later uses copy the real thing.
+- If GU has not played a given effect yet in the current area, the plugin reuses a similar saved effect or builds one at your feet. It can look slightly different until GU plays the real one.
+- Saved effects are cleared after loading screens and area changes.
 - The effect frames come from the clips' step sounds and hit events. If one feels early or late, report the move and effect.
 
 ## Installation
@@ -82,7 +85,7 @@ If your setup does not detect the mod, rename the folder to `MHGU_WORLD_STYLE`, 
 
 ### Compatibility
 
-This edition is made for Khorne's native Android GU Recomp port. Back up your save.
+This edition is made for Khorne's native Android GU Recomp port and loads with Forge 2.0.0. Back up your save.
 
 ## Troubleshooting
 
@@ -103,7 +106,7 @@ The source is in [`01_plugins/mhw_ls_rebuild`](01_plugins/mhw_ls_rebuild/). Buil
 - Everyone who tested the original mod and shared feedback.
 - The game and all original assets belong to **CAPCOM**. This is a fan modification with no affiliation to CAPCOM or the original authors.
 
-This edition only adds the Guild Style–only profile (`ML_GU_PURE`), the added ground effects, the hit feedback tuning, a few combo and sheathe fixes, and small stability and performance changes. The rest of the code and assets come from the original authors.
+This edition only adds the Guild Style–only profile (`ML_GU_PURE`), the added ground effects, the hit feedback tuning, earlier counter windows, a few combo and sheathe fixes, and small stability and performance changes. The rest of the code and assets come from the original authors.
 
 ## License
 
