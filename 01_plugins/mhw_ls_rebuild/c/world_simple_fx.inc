@@ -204,10 +204,9 @@ static void gu_splash_tick(void *a,float frame)
         }
     }else if(src==140){
         /* Foresight: Spirit Blade II's single step-back ground effect on the backstep,
-         * then the counter slash biting the ground. Each request is built fresh
-         * rather than replayed from a saved one. */
-        if(GU_CROSS(20.0f))gu_splash_synth(a,gu_splash_ids[12]);
-        if(GU_CROSS(68.0f))gu_splash_synth(a,gu_splash_ids[0]);
+         * then the counter slash biting the ground. */
+        if(GU_CROSS(20.0f))gu_splash_play(a,12);
+        if(GU_CROSS(68.0f))gu_splash_play(a,0);
     }
 #undef GU_CROSS
     previous=frame;
