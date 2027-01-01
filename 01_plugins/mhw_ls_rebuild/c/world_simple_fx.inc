@@ -55,6 +55,7 @@ static SheathGlintKey sample_sheath_glint(float frame)
         a->opacity+t*(b->opacity-a->opacity),a->width+t*(b->width-a->width),
         a->height+t*(b->height-a->height),a->ray_bias+t*(b->ray_bias-a->ray_bias)};
 }
+#define SHEATHE_LIGHT_OFFSET 6.f
 static void mouth_draw_tick(void *a)
 {
     unsigned blue=world.source==307 && world.move==W_SMALL;
@@ -71,8 +72,10 @@ static void mouth_draw_tick(void *a)
     if(!blue){
         void *weapon=(void *)(uptr)word(a,0x23a0);
         const float *blade=weapon && word(weapon,0x30)==(uptr)a ? world_bone(weapon,0) : 0;
-        /* The posed weapon's local +Z runs from the grip toward the tip. */
-        if(blade)for(unsigned k=0;k<3;k++)p[k]+=22.f*blade[8+k];
+        /* The posed weapon's local +Z runs from the grip toward the tip.
+         * Distance of the sheathe light past the scabbard mouth: lower sits
+         * nearer the hand guard, higher sits further down the blade. */
+        if(blade)for(unsigned k=0;k<3;k++)p[k]+=SHEATHE_LIGHT_OFFSET*blade[8+k];
     }
     for(unsigned k=0;k<4;k++)
         v[k]=p[0]*mouth_view[k]+p[1]*mouth_view[4+k]+p[2]*mouth_view[8+k]+mouth_view[12+k];

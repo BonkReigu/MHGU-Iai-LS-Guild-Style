@@ -707,6 +707,11 @@ static WDecision world_roll_step(void *a,const WObservation *o)
         if(stage==3 && (frame>=roll_link.confirm || !buttons)){
             roll_link.node=0;
             log_event("world_roll_attack",source,(unsigned)(frame*100),node,o->base.bind_generation);
+            /* Guild-only: same early roll cancel, but into GU's own attacks
+             * (0 overhead slash, 28/29 left/right fade slash). */
+            if(ML_GU_PURE)return (WDecision){.kind=W_NATIVE,
+                .native_action=node==ROLL_FADE_L?28:node==ROLL_FADE_R?29:0,
+                .heading=node==ROLL_STEP&&o->base.magnitude>=50?o->base.input_heading:o->base.heading};
             return w_roll_attack(&world,o,source,node);
         }
         if(stage)return (WDecision){0};
