@@ -46,3 +46,9 @@ Moveset, inputs, damage and combo timing for the three moves are the same as in 
 - The C code compiles cleanly (host check with and without `ML_GU_FX_LOG`). `test_equivalence.py`, `iai_fx_test.c` and `thrust_fx_test.c` pass. `helm_test.c` fails the same way on the untouched original source when built here, so it proves nothing about this edition. The Rust streak change was not compiled by the reviewer here. In-game testing was done only on Khorne's native Android GU Recomp port; nothing was tested on Windows MHGURecomp.
 - If a setup doesn't detect the renamed folder `MHGU_Iai_LS_Guild_Style`, rename it to `MHGU_WORLD_STYLE`.
 - The World input windows are read against GU clip frames, so a chord can feel early or late after some GU attacks.
+
+## Hit feel tuning
+- Spirit Thrust (into Helm Breaker) hitstop: 0.30 s to 0.12 s.
+- Spirit Thrust hitbox radius x1.4. Helm Breaker downward slash trace radii x1.4.
+- Camera shake on each Helm Breaker slam hit (heavier on the last).
+

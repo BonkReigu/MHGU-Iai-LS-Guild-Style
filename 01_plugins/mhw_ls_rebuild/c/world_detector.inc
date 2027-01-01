@@ -97,10 +97,40 @@ static void world_detect_attack(void *manager,void *attack,void *a)
     }
 }
 static void world_helm_path_tick(void *manager,void *actor);
+static unsigned world_owns_weapon_hit(void *attack);
+/* Tuning: Spirit Thrust hitbox radius multiplier. */
+#define THRUST_RADIUS_SCALE 1.4f
+/* Widen the thrust's world-space shapes after GU has placed them. The last
+ * written radius is remembered so a shape is never scaled twice. */
+static void world_widen_thrust(void *manager,void *a)
+{
+    static float written[64];
+    void *attack=(char *)a+0x3020;
+    if(world.move!=W_THRUST || world_hit!=65 || !world_owns_weapon_hit(attack) ||
+       byte(attack,7)!=byte(a,AREA) || !(byte(attack,8)&1) ||
+       !((unsigned (*)(void *))(main_base+0x169328))(attack))return;
+    void *resource=(void *)(uptr)word(attack,0x84);
+    void *group=resource?((void *(*)(void *,unsigned))(*(uptr **)resource)[0x44/4])
+                         (resource,word(attack,0x88)):0;
+    if(!group)return;
+    unsigned count=word(group,4),first=word(attack,0x1c);
+    void *entries=(void *)(uptr)word(group,8);
+    if(!entries || count>6 || first>=64 || count>64-first)return;
+    for(unsigned j=0;j<count;++j){
+        if(!word(entries,4*j))continue;
+        void *record=(char *)manager+0x2030+32*(first+j);
+        unsigned type=byte(record,0);
+        float radius=real(record,4);
+        if((type!=1 && type!=2) || !(radius>0 && radius<10000) || radius==written[first+j])continue;
+        written[first+j]=radius*THRUST_RADIUS_SCALE;
+        set_real(record,4,written[first+j]);
+    }
+}
 static u32 world_attack_shapes(void *manager)
 {
     u32 result=world_original_attack_shapes(manager);
     void *a=(void *)(uptr)world.actor;
+    if(a && world_bound)world_widen_thrust(manager,a);
     if(a && world.move>=W_AIR && world.move<=W_LAND && world_bound)
         world_helm_path_tick(manager,a);
     if(!a||!world.move||!world_bound||world_counter_seen)return result;

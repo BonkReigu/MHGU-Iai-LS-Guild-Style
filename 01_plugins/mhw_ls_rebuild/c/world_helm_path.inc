@@ -1,12 +1,12 @@
 /* A Helm path owns only observations made during this hunter's descent.
  * Native damage shells and the player's motion/input controller remain the callers. */
 typedef struct { float grip[3],tip[3]; } WBladeSegment;
-#define HELM_PATH_RADIUS 65.f
+#define HELM_PATH_RADIUS 91.f
 #define HELM_UNDER_BLADE_OFFSET 30.f
 /* Axial distances and radii of the five auxiliary shapes in the thrust bank.
  * The blade matrix supplies the moving grip and axes for the descending cut. */
 static const struct {float z,radius;} helm_lobes[]={
-    {118,77},{153,77},{69,65},{282,65},{154,65}
+    {118,108},{153,108},{69,91},{282,91},{154,91}
 };
 typedef struct {WBladeSegment blade;float centers[5][3];} WHelmGroup;
 typedef struct { WFollow job; unsigned part; } WPathContact;

@@ -30,6 +30,16 @@ static unsigned world_owns_weapon_hit(void *attack)
 typedef struct {unsigned shell,request,helm_impact,helm;float until,point[3];} WShellPosition;
 static WShellPosition world_shell_positions[32];
 static void (*world_original_contact_stop)(void *,void *);
+/* Tuning: Spirit Thrust hitstop in seconds (stock .30). */
+#define THRUST_HITSTOP .12f
+/* Screen shake: height offset in game units, duration in game updates. */
+static struct { float amp; unsigned left,total,sample; } world_shake;
+static void world_shake_start(float amp,unsigned updates)
+{
+    if(world_shake.left && world_shake.amp>amp)return;
+    world_shake.amp=amp;world_shake.left=world_shake.total=updates;
+    world_shake.sample=sample_sequence;
+}
 /* Iceborne wp03.col attack durations in seconds, resolved at contact so
  * fractional simulation ticks survive GU's integer HDP field. */
 static float world_blade_pause(void *a,void *attack)
@@ -40,7 +50,7 @@ static float world_blade_pause(void *a,void *attack)
         case 53:case 59:return .03f;
         case 56:return world.move==W_GROUND&&!world.spirit_paid?.06f:.10f;
         case 54:case 62:case 63:return .10f;
-        case 65:return .30f;
+        case 65:return THRUST_HITSTOP;
         case 84:case 86:case 87:case 88:case 89:case 101:return .05f;
         case 26728:return .15f;
         }
@@ -336,7 +346,12 @@ static unsigned world_burst(void *a,WFollow *job,const float *point)
     *(uint16_t *)(r+32)=job->uid;*(uint16_t *)(r+34)=255;
     void *shell=((void *(*)(void *,void *,u32))(main_base+0x48c4f0))(manager,r,0);
     if(!shell)return 0;
-    if(job->kind==1)world_helm_emitted|=1u<<job->emitted;
+    if(job->kind==1){
+        world_helm_emitted|=1u<<job->emitted;
+        /* Small shake per slam hit, a heavier one on the last. */
+        if(job->emitted==6)world_shake_start(14.f,12);
+        else world_shake_start(6.f,4);
+    }
     /* World21253a6 starts regeneration with the first emitted shell, rather
      * than the earlier zero-damage blade contact. */
     if(job->kind==1&&job->emitted==0)world_helm_regen=job->tier==3?15:10;

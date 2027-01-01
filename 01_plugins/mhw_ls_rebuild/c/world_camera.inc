@@ -79,6 +79,26 @@ static struct {
     float last_offset, written, native, air_fraction;
     unsigned applied;
 } world_lens;
+static struct { unsigned applied; float raw[2],shown[2]; } shake_view;
+static const unsigned shake_coords[2]={0x44,0x64};
+static void world_shake_apply(void *camera)
+{
+    if(!world_shake.left)return;
+    /* Drop a shake the tracking camera could not play out in time. */
+    if(sample_sequence-world_shake.sample>8){world_shake.left=0;return;}
+    if(world_shake.sample!=sample_sequence){
+        world_shake.sample=sample_sequence;
+        if(!--world_shake.left)return;
+    }
+    float offset=world_shake.amp*world_shake.left/world_shake.total;
+    if(world_shake.left&1)offset=-offset;
+    for(unsigned k=0;k<2;++k){
+        shake_view.raw[k]=real(camera,shake_coords[k]);
+        shake_view.shown[k]=shake_view.raw[k]+offset;
+        set_real(camera,shake_coords[k],shake_view.shown[k]);
+    }
+    shake_view.applied=1;
+}
 /* Damp only the hunter's horizontal travel on the landing -> Iai route.
  * Orbit, vertical tracking and lens tracks retain the native solver values. */
 static struct {
@@ -127,6 +147,12 @@ static void world_landing_follow(void *camera,void *a,unsigned source)
 }
 static void world_lens_restore(void *camera)
 {
+    if(world_lens.camera==camera && shake_view.applied){
+        for(unsigned k=0;k<2;++k)
+            if(real(camera,shake_coords[k])==shake_view.shown[k])
+                set_real(camera,shake_coords[k],shake_view.raw[k]);
+        shake_view.applied=0;
+    }
     if(world_lens.camera==camera && landing_follow.applied){
         for(unsigned k=0;k<4;++k)
             if(real(camera,follow_coords[k])==landing_follow.displayed[k])
@@ -159,6 +185,7 @@ static void world_camera_finish(void *camera)
             if(world.move==W_GROUND && state==16 && u16(a,ACTION)==w_action(W_GROUND))
                 source=world.source;
             world_landing_follow(camera,a,source);
+            world_shake_apply(camera);
             if(source==109){
                 /* Retain one roundslash accent. The stock track sweeps
                  * over 21 degrees; the training reference is much quieter. */
