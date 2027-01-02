@@ -4,8 +4,8 @@
  *   plant:  the latest footstep of a GU attack
  *   land:   the landing footstep of a backward fade slash
  *   weapon: the equipped Long Sword's own sound bank
- * These are layered on the World sounds, which always play. GU's are added once
- * both a run step and a weapon sound have been heard. */
+ * These are layered on the World sounds, which always play. GU's footsteps are
+ * added once a run step has been heard, swings once a weapon sound has. */
 typedef struct {unsigned bank,row;} GuSound;
 static GuSound gu_step,gu_plant,gu_land;
 static unsigned gu_weapon,gu_sfx_actor,gu_sfx_area;
@@ -20,8 +20,9 @@ static const GuCue gu_cues[]={
     /* Foresight Slash: dodge swing and landing, then the counter (hit 70) with the
      * single swing of the upward slash that follows a thrust, led ahead of the hit */
     {140,6,G_PRE},{140,20,G_LAND},{140,66,G_PLANT},{140,60,G_SWING},
-    /* Spirit Thrust: back-step and thrust (hit 84); no run steps while readying */
-    {170,24,G_PLANT},
+    /* Spirit Thrust: silent back-step, two run steps (same frames as their dust),
+     * then the thrust (hit 84) */
+    {170,47,G_STEP},{170,71,G_STEP},
     {170,81,G_PRE},{170,82,G_SWING},{170,92,G_PLANT},
     /* Thrust links */
     {357,18,G_PLANT},{363,24,G_PLANT},{364,24,G_PLANT},{367,24,G_PLANT},
@@ -35,7 +36,7 @@ static const GuCue gu_cues[]={
     {308,9,G_PLANT},{308,15,G_FADE},{309,9,G_PLANT},{309,15,G_FADE},
     {310,9,G_PLANT},{310,15,G_FADE},{311,9,G_PLANT},{311,15,G_FADE},
     /* Armor rustle (foley) as the body moves */
-    {140,6,G_CLOTH},{140,60,G_CLOTH},{170,24,G_CLOTH},{170,82,G_CLOTH},
+    {140,60,G_CLOTH},{170,24,G_CLOTH},{170,82,G_CLOTH},
     {357,18,G_CLOTH},{363,24,G_CLOTH},{364,24,G_CLOTH},{367,24,G_CLOTH},
     {174,2,G_CLOTH},{306,21,G_CLOTH},{307,10,G_CLOTH},{307,30,G_CLOTH},
     {308,15,G_CLOTH},{309,15,G_CLOTH},{310,15,G_CLOTH},{311,15,G_CLOTH},
@@ -109,11 +110,6 @@ static unsigned gu_sfx_current(void)
     return gu_sfx_actor==world_audio_live_actor&&gu_sfx_area==world_audio_live_epoch&&
            gu_sfx_breaks==world_load_breaks;
 }
-static unsigned gu_sfx_ready(void)
-{
-    return gu_sfx_current()&&
-           gu_is_step(gu_step.bank)&&gu_is_weapon(gu_weapon);
-}
 static void gu_sfx_emit(void *a,GuSound s,unsigned kind)
 {
     void *sm=*(void **)(main_base+0x1896f5c);
@@ -130,6 +126,8 @@ static void gu_sfx_play(void *a,unsigned kind)
     /* Weapon bank rows seen on GU attacks; 7 is the backward fade slash's swing. */
     static const unsigned rows[]={0,0,0,7,4,1};
     GuSound s={gu_weapon,rows[kind]};
+    unsigned foot=kind==G_STEP||kind==G_PLANT||kind==G_LAND;
+    if(foot?!gu_is_step(gu_step.bank):!gu_is_weapon(gu_weapon))return;
     if(kind==G_STEP)s=gu_step;
     else if(kind==G_PLANT||kind==G_LAND){ /* same ground surface as the last run step */
         s=gu_plant.bank==gu_step.bank?gu_plant:gu_step;
@@ -140,37 +138,36 @@ static void gu_sfx_play(void *a,unsigned kind)
 static void gu_sfx_rustle(void *a)
 {
     if(!gu_sfx_current())return;
-    for(unsigned i=0;i<2;++i)
-        if(gu_is_cloth(gu_cloth[i].bank))gu_sfx_emit(a,gu_cloth[i],G_CLOTH);
+    /* Each layer twice: a single copy is lost under the World sounds. */
+    for(unsigned i=0;i<4;++i)
+        if(gu_is_cloth(gu_cloth[i&1].bank))gu_sfx_emit(a,gu_cloth[i&1],G_CLOTH);
 }
-/* Runs every update: one rustle as a World move settles back into stance.
- * Rolls (state 1) and follow-up attacks (state 16) bring their own sounds. */
+static unsigned gu_cue_source; /* clip whose cues are running; 0 between moves */
+/* Runs every update: one rustle as a World move ends. GU often stays in the
+ * attack state while recovering, so only rolls (own sound) are skipped. */
 static void gu_sfx_settle(void *a)
 {
-    static unsigned was_moving,waited;
-    if(world.move){was_moving=1;waited=0;return;}
+    static unsigned was_moving;
+    if(world.move){was_moving=1;return;}
+    gu_cue_source=0;
     if(!was_moving)return;
-    unsigned state=u16(a,STATE);
-    if(state==16){
-        /* Give the move a few updates to end. Longer means a GU attack followed,
-         * which has its own rustle. */
-        if(++waited>3)was_moving=0;
-        return;
-    }
     was_moving=0;
-    if(state!=1&&(byte(a,DRAWN)&1))gu_sfx_rustle(a);
+    if(u16(a,STATE)!=1)gu_sfx_rustle(a);
 }
 static void gu_sfx_tick(void *a)
 {
-    static unsigned source;
     static float previous;
     float frame=real(a,FRAME);
-    if(source!=world.source||frame<previous){source=world.source;previous=world_entry_start-.5f;}
-    unsigned ready=gu_sfx_ready();
+    if(gu_cue_source!=world.source||frame<previous){
+        gu_cue_source=world.source;previous=world_entry_start-.5f;
+        /* Rustle as Foresight, Spirit Thrust or Special Sheathe begins. */
+        if(world.source==140||world.source==170||world.source==306)gu_sfx_rustle(a);
+    }
+    unsigned current=gu_sfx_current();
     for(unsigned i=0;i<GU_CUE_COUNT;++i)
-        if(gu_cues[i].source==source&&previous<gu_cues[i].frame&&frame>=gu_cues[i].frame){
+        if(gu_cues[i].source==gu_cue_source&&previous<gu_cues[i].frame&&frame>=gu_cues[i].frame){
             if(gu_cues[i].kind==G_CLOTH)gu_sfx_rustle(a);
-            else if(ready)gu_sfx_play(a,gu_cues[i].kind);
+            else if(current)gu_sfx_play(a,gu_cues[i].kind);
         }
     previous=frame;
 }
