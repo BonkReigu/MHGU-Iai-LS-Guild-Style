@@ -2,20 +2,23 @@
  * GU's own sound banks are remembered as the hunter uses them:
  *   step:   the latest running footstep (bank and row follow the ground surface)
  *   plant:  the latest footstep of a GU attack
+ *   land:   the landing footstep of a backward fade slash
  *   weapon: the equipped Long Sword's own sound bank
  * Until both a run step and a weapon sound have been heard, the World sounds stay. */
 typedef struct {unsigned bank,row;} GuSound;
-static GuSound gu_step,gu_plant;
+static GuSound gu_step,gu_plant,gu_land;
 static unsigned gu_weapon,gu_sfx_actor,gu_sfx_area;
 
-enum { G_STEP,G_PLANT,G_WIND,G_PRE,G_SWING,G_FOLLOW };
+enum { G_STEP,G_PLANT,G_LAND,G_WIND,G_PRE,G_SWING };
 typedef struct {unsigned short source,frame,kind;} GuCue;
 /* Swings sit 2-3 frames before each clip's hit event. */
 static const GuCue gu_cues[]={
-    /* Foresight Slash: back-step, counter slash (hit 70) */
-    {140,20,G_PLANT},{140,66,G_PLANT},{140,67,G_PRE},{140,68,G_SWING},{140,88,G_FOLLOW},
-    /* Spirit Thrust: back-step, run-in, thrust (hit 84) */
-    {170,24,G_PLANT},{170,47,G_STEP},{170,71,G_STEP},{170,81,G_PRE},{170,82,G_SWING},{170,92,G_PLANT},
+    /* Foresight Slash: dodge swing and landing, then the counter (hit 70) with the
+     * single swing of the upward slash that follows a thrust */
+    {140,6,G_PRE},{140,20,G_LAND},{140,66,G_PLANT},{140,68,G_SWING},
+    /* Spirit Thrust: back-step, running steps, thrust (hit 84) */
+    {170,24,G_PLANT},{170,36,G_STEP},{170,47,G_STEP},{170,59,G_STEP},{170,71,G_STEP},
+    {170,81,G_PRE},{170,82,G_SWING},{170,92,G_PLANT},
     /* Thrust links */
     {357,18,G_PLANT},{363,24,G_PLANT},{364,24,G_PLANT},{367,24,G_PLANT},
     /* Helm Breaker touch-down (hit 3) */
@@ -25,10 +28,10 @@ static const GuCue gu_cues[]={
     /* Iai Slash (hits 13 and 33) */
     {307,5,G_STEP},{307,10,G_PRE},{307,11,G_SWING},{307,24,G_STEP},{307,30,G_PRE},{307,31,G_SWING},
     /* Iai Spirit Slash (hit 17) */
-    {308,9,G_PLANT},{308,14,G_PRE},{308,15,G_SWING},{308,36,G_FOLLOW},
-    {309,9,G_PLANT},{309,14,G_PRE},{309,15,G_SWING},{309,36,G_FOLLOW},
-    {310,9,G_PLANT},{310,14,G_PRE},{310,15,G_SWING},{310,36,G_FOLLOW},
-    {311,9,G_PLANT},{311,14,G_PRE},{311,15,G_SWING},{311,36,G_FOLLOW},
+    {308,4,G_WIND},{308,9,G_PLANT},{308,14,G_PRE},{308,15,G_SWING},
+    {309,4,G_WIND},{309,9,G_PLANT},{309,14,G_PRE},{309,15,G_SWING},
+    {310,4,G_WIND},{310,9,G_PLANT},{310,14,G_PRE},{310,15,G_SWING},
+    {311,4,G_WIND},{311,9,G_PLANT},{311,14,G_PRE},{311,15,G_SWING},
 };
 #define GU_CUE_COUNT (sizeof(gu_cues)/sizeof(gu_cues[0]))
 
@@ -53,7 +56,7 @@ static void gu_sfx_capture(void *voice)
     void *a=(void *)(uptr)world_audio_live_actor;
     if(!a||word(voice,20)!=world_audio_live_actor)return; /* the hunter's own sounds only */
     if(gu_sfx_actor!=world_audio_live_actor||gu_sfx_area!=world_audio_live_epoch){
-        gu_step.bank=gu_plant.bank=gu_weapon=0;
+        gu_step.bank=gu_plant.bank=gu_land.bank=gu_weapon=0;
         gu_sfx_actor=world_audio_live_actor;gu_sfx_area=world_audio_live_epoch;
     }
     /* This runs every frame a voice plays: judge each voice only when it starts,
@@ -69,7 +72,8 @@ static void gu_sfx_capture(void *voice)
     unsigned bank=word(voice,12),row=word(voice,16),motion=u16(a,MOTION);
     if(gu_is_weapon(bank))gu_weapon=bank;
     else if(gu_is_step(bank)){
-        if(u16(a,STATE)==16)gu_plant=(GuSound){bank,row};
+        if(motion==0x567)gu_land=(GuSound){bank,row};
+        else if(u16(a,STATE)==16)gu_plant=(GuSound){bank,row};
         else if(motion==3||motion==4||motion==0x503||motion==0x504)gu_step=(GuSound){bank,row};
     }
 }
@@ -86,10 +90,13 @@ static unsigned gu_sfx_replaces(unsigned source)
 }
 static void gu_sfx_play(void *a,unsigned kind)
 {
-    static const unsigned rows[]={0,0,5,4,1,7}; /* weapon bank rows seen on GU attacks */
+    static const unsigned rows[]={0,0,0,5,4,1}; /* weapon bank rows seen on GU attacks */
     GuSound s={gu_weapon,rows[kind]};
     if(kind==G_STEP)s=gu_step;
-    else if(kind==G_PLANT)s=gu_plant.bank==gu_step.bank?gu_plant:gu_step;
+    else if(kind==G_PLANT||kind==G_LAND){ /* same ground surface as the last run step */
+        s=gu_plant.bank==gu_step.bank?gu_plant:gu_step;
+        if(kind==G_LAND&&gu_land.bank==gu_step.bank)s=gu_land;
+    }
     void *sm=*(void **)(main_base+0x1896f5c);
     if(!sm||s.row>=word((void *)(uptr)s.bank,0x68))return;
     float point[3]={real(a,0x40),real(a,0x44),real(a,0x48)};
