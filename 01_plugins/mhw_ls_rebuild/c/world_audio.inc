@@ -43,6 +43,9 @@ static WAudioSpatialVoice world_audio_spatial_voices[128];
 #if ML_GU_FX_LOG
 #include "gu_sfx_probe.inc"
 #endif
+#if ML_GU_SPLASH
+#include "gu_sfx.inc"
+#endif
 static unsigned world_audio_weapon_point(void *a,unsigned request,float *point)
 {
     if(request>=WORLD_AUDIO_REQUEST_COUNT&&request<WORLD_IAI_ALIAS_END && request<world_audio_native_count)
@@ -64,6 +67,9 @@ static u32 world_audio_position(void *voice)
 {
 #if ML_GU_FX_LOG
     gu_sfx_probe(voice);
+#endif
+#if ML_GU_SPLASH
+    gu_sfx_capture(voice);
 #endif
     /* This native callback runs immediately before distance/panning is
      * evaluated. Only our private requests are changed; the normal mixer,
@@ -140,6 +146,9 @@ static void world_impact_mix(void *voice)
 {
 #if ML_GU_FX_LOG
     gu_sfx_probe(voice);
+#endif
+#if ML_GU_SPLASH
+    gu_sfx_capture(voice);
 #endif
     uptr owner=word(voice,0x14);
     if(world_audio_request && word(voice,12)==(uptr)world_audio_request){
@@ -408,6 +417,9 @@ static void world_audio_tick(void *a)
         world_thrust_charge_played=1;
     }
 #endif
+#if ML_GU_SPLASH && WORLD_AUDIO_WEAPON
+    gu_sfx_tick(a);
+#endif
     if(world_audio_range_source!=world.source){world_audio_range_source=world.source;world_audio_active_range=world_audio_cue_range(world.source);}
     if(!world_audio_active_range)return;
     for(unsigned n=0;n<world_audio_active_range->count;++n){
@@ -429,7 +441,12 @@ static void world_audio_tick(void *a)
 #endif
         if((cue->work==2007&&!world.foresight_gauge)||((cue->request==25525||cue->work==2005)&&!world.rank))continue;
 #if WORLD_AUDIO_WEAPON
-        if(!cue->work){world_audio_weapon(a,cue);continue;}
+        if(!cue->work){
+#if ML_GU_SPLASH
+            if(gu_sfx_replaces(world.source))continue; /* GU sounds play instead */
+#endif
+            world_audio_weapon(a,cue);continue;
+        }
 #endif
         float origin[3];for(unsigned k=0;k<3;++k)origin[k]=real(a,0x40+4*k);
         /* Source work3014 uses helper47 composed with its parent function12.
