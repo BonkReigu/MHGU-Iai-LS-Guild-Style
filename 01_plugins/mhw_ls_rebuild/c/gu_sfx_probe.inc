@@ -4,6 +4,7 @@
  *   sfxname:  bank pointer, 12 characters of the bank path per line
  *   sfxprobe: row, (motion<<16)|World source, (frame<<16)|(World move<<8)|owned, bank
  * "owned" is 1 when the voice's object is the hunter. */
+static unsigned gu_is_cloth(unsigned bank); /* gu_sfx.inc */
 static void gu_sfx_probe(void *voice)
 {
     static unsigned seen[128],banks[48],bank_count,lines;
@@ -34,6 +35,9 @@ static void gu_sfx_probe(void *voice)
             }
         }
     }
+    /* Armor voices: dry and send gain (float bits) and owner, to compare GU's
+     * own rustle with the one the mod starts. */
+    if(gu_is_cloth(bank))log_event("sfxgain",row,word(voice,0x78),word(voice,0x8c),word(voice,0x14));
     log_event("sfxprobe",row,((u32)u16(a,MOTION)<<16)|(world.move?world.source:0),
               ((u32)(int)real(a,FRAME)<<16)|((u32)world.move<<8)|(word(voice,20)==world_audio_live_actor),bank);
 }

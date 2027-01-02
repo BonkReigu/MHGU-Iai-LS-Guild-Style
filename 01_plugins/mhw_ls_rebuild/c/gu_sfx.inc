@@ -9,8 +9,8 @@
 typedef struct {unsigned bank,row;} GuSound;
 static GuSound gu_step,gu_plant,gu_land;
 static unsigned gu_weapon,gu_sfx_actor,gu_sfx_area;
-static GuSound gu_cloth[2]; /* the worn armor's rustle while running */
-static unsigned gu_cloth_heard[2];
+static GuSound gu_cloth[3]; /* the worn armor's rustle while running */
+static unsigned gu_cloth_heard[3];
 static unsigned gu_sfx_breaks; /* loading breaks when the banks were saved */
 
 enum { G_STEP,G_PLANT,G_LAND,G_FADE,G_PRE,G_SWING,G_CLOTH };
@@ -67,7 +67,7 @@ static void gu_sfx_capture(void *voice)
     if(gu_sfx_actor!=world_audio_live_actor||gu_sfx_area!=world_audio_live_epoch||
        gu_sfx_breaks!=world_load_breaks){
         gu_step.bank=gu_plant.bank=gu_land.bank=gu_weapon=0;
-        gu_cloth[0].bank=gu_cloth[1].bank=0;
+        gu_cloth[0].bank=gu_cloth[1].bank=gu_cloth[2].bank=0;
         gu_sfx_actor=world_audio_live_actor;gu_sfx_area=world_audio_live_epoch;
         gu_sfx_breaks=world_load_breaks;
     }
@@ -88,11 +88,15 @@ static void gu_sfx_capture(void *voice)
         float d2=0;
         for(unsigned k=0;k<3;++k){float d=real(voice,64+4*k)-real(a,0x40+4*k);d2+=d*d;}
         if(running&&d2<250.f*250.f){
-            /* Keep the two layers heard most recently, so an occasional third
-             * sound or a change of armor corrects itself while running. */
-            unsigned i=gu_cloth[0].bank==bank?0:gu_cloth[1].bank==bank?1:
-                       !gu_cloth[0].bank?0:!gu_cloth[1].bank?1:
-                       gu_cloth_heard[0]<=gu_cloth_heard[1]?0:1;
+            /* Keep the three layers heard most recently (some sets have three):
+             * this bank's slot, else an empty one, else the oldest. */
+            unsigned i=0;
+            while(i<3&&gu_cloth[i].bank!=bank)++i;
+            if(i==3)for(i=0;i<3&&gu_cloth[i].bank;++i){}
+            if(i==3){
+                i=0;
+                for(unsigned k=1;k<3;++k)if(gu_cloth_heard[k]<gu_cloth_heard[i])i=k;
+            }
             gu_cloth[i]=(GuSound){bank,row};gu_cloth_heard[i]=sample_sequence;
         }
         return;
@@ -138,9 +142,23 @@ static void gu_sfx_play(void *a,unsigned kind)
 static void gu_sfx_rustle(void *a)
 {
     if(!gu_sfx_current())return;
-    /* Each layer twice: a single copy is lost under the World sounds. */
-    for(unsigned i=0;i<4;++i)
-        if(gu_is_cloth(gu_cloth[i&1].bank))gu_sfx_emit(a,gu_cloth[i&1],G_CLOTH);
+    /* Not gu_sfx_emit: armor rows started that way could not be heard. Use the
+     * queue the Iai impact sounds use, with one voice owner per layer. */
+    static unsigned owner[3];
+    void *manager=*(void **)(main_base+0x1896f38);
+    if(!manager)return;
+    float pos[5]={real(a,0x40),real(a,0x44),real(a,0x48),0,0};
+    typedef uptr (*Queue)(void *,void *,unsigned,uptr,const float *,int,int,int,uptr,uptr,int);
+    unsigned newest=0;
+    for(unsigned i=0;i<3;++i)
+        if(gu_cloth[i].bank&&gu_cloth_heard[i]>newest)newest=gu_cloth_heard[i];
+    for(unsigned i=0;i<3;++i){
+        /* A layer not heard lately belongs to armor that was taken off. */
+        if(!gu_is_cloth(gu_cloth[i].bank)||newest-gu_cloth_heard[i]>600)continue;
+        ((Queue)(main_base+0xbf07c4))(manager,(void *)(uptr)gu_cloth[i].bank,gu_cloth[i].row,
+                                      (uptr)&owner[i],pos,0,1,1,0,0,0);
+        log_event("gu_sfx",G_CLOTH,gu_cloth[i].row,i,(u32)real(a,FRAME));
+    }
 }
 static unsigned gu_cue_source; /* clip whose cues are running; 0 between moves */
 /* Runs every update: one rustle as a World move ends. GU often stays in the
