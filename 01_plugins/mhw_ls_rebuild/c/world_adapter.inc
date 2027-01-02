@@ -567,7 +567,9 @@ static void world_commit(void *a,WDecision d)
         world_idle_actor=a;world_idle_motion=u16(a,MOTION);world_idle_epoch=byte(a,AREA);
     }
     unsigned loop=d.kind==W_NATIVE&&
-        ((d.native_action==25&&(u16(a,MOTION)==0x569||u16(a,MOTION)==0x570))||(d.native_action==4&&u16(a,MOTION)==0x56b));
+        ((d.native_action==25&&(u16(a,MOTION)==0x569||u16(a,MOTION)==0x570))||(d.native_action==4&&u16(a,MOTION)==0x56b)||
+         /* Overhead slash cancelled out of a roll: hold the facing. */
+         (ML_GU_PURE&&d.native_action==0&&u16(a,STATE)==1));
     world_loop_actor=loop?(u32)(uptr)a:0;
     if(loop){world_loop_epoch=byte(a,AREA);world_loop_action=d.native_action;world_loop_facing=d.heading;}
     world_r_gate.active=0;
@@ -711,7 +713,7 @@ static WDecision world_roll_step(void *a,const WObservation *o)
              * (0 overhead slash, 28/29 left/right fade slash). */
             if(ML_GU_PURE)return (WDecision){.kind=W_NATIVE,
                 .native_action=node==ROLL_FADE_L?28:node==ROLL_FADE_R?29:0,
-                .heading=node==ROLL_STEP&&o->base.magnitude>=50?o->base.input_heading:o->base.heading};
+                .heading=o->base.heading}; /* facing is fixed: the stick cannot turn it */
             return w_roll_attack(&world,o,source,node);
         }
         if(stage)return (WDecision){0};
@@ -982,6 +984,8 @@ static unsigned world_native_rotation(void *a,const WObservation *o,unsigned *he
 {
     static WState turn;
     static unsigned generation;
+    /* No stick turning on the overhead slash that follows a roll. */
+    if(world_loop_actor==(u32)(uptr)a&&world_loop_action==0){turn.move=0;return 0;}
     unsigned motion=o->base.motion;
     unsigned spirit=world_native_spirit(a);
     unsigned source=spirit?spirit:world_native_basic_source(a);

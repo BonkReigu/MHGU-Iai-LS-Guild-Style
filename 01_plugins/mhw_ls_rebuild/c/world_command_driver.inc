@@ -348,8 +348,14 @@ static WDecision world_command_step(WState *s,const WObservation *o,unsigned sou
        w_controls_query(&s->controls,17,0,0)){
         unsigned side_roll=spirit_roll||s->move==W_GROUND||s->move==W_LAND||
             s->move==W_THRUST||s->move==W_FORESIGHT||s->move==W_BIG;
+        unsigned iai_slash=s->move==W_SMALL;
         WDecision d=w_leave(s);d.kind=W_ROLL;
-        if(o->drawn && world_attack_back(b)){
+        if(o->drawn && iai_slash && b->magnitude>=50 && facing){
+            /* Iai Slash: side roll for any side or back input, never a back
+             * roll. Straight behind picks the side the stick leans to. */
+            d.native_action=(facing==2?delta>0:facing==3)?14:13;
+            d.heading=b->heading;
+        }else if(o->drawn && !iai_slash && world_attack_back(b)){
             d.slot=WORLD_BACK_ROLL_SLOT;
             d.heading=b->heading;
         }else if(o->drawn && side_roll && b->magnitude>=50 && (facing==1 || facing==3)){
