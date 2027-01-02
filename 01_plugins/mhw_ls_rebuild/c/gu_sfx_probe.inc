@@ -12,6 +12,18 @@ static void gu_sfx_probe(void *voice)
     uptr first=(uptr)manager+64,at=(uptr)voice;
     if(!a||!manager||lines>=2000||at<first||(at-first)%2784||(at-first)/2784>=128)return;
     unsigned slot=(at-first)/2784,serial=word(voice,52),bank=word(voice,12),row=word(voice,16);
+    /* Follow armor voices over their life, to see whether the mod's rustle is
+     * turned down or cut off early compared with GU's own:
+     *   sfxlife: row, (voice serial<<16)|updates, dry gain, owner */
+    static unsigned life_serial[128],life_age[128],life_lines;
+    if(gu_is_cloth(bank)&&life_lines<1500){
+        if(life_serial[slot]!=serial+1u){life_serial[slot]=serial+1u;life_age[slot]=0;}
+        unsigned age=++life_age[slot];
+        if(age==2||age==6||age==12||age==24||age==48){
+            ++life_lines;
+            log_event("sfxlife",row,(serial<<16)|age,word(voice,0x78),word(voice,0x14));
+        }
+    }
     if(!bank||seen[slot]==serial+1u)return;
     float d2=0;
     for(unsigned k=0;k<3;++k){float d=real(voice,64+4*k)-real(a,0x40+4*k);d2+=d*d;}

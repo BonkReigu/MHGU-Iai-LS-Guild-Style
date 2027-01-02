@@ -8,12 +8,13 @@
  * added once a run step has been heard, swings once a weapon sound has. */
 typedef struct {unsigned bank,row;} GuSound;
 static GuSound gu_step,gu_plant,gu_land;
-static unsigned gu_weapon,gu_sfx_actor,gu_sfx_area;
+static unsigned gu_weapon,gu_common,gu_sfx_actor,gu_sfx_area;
+/* gu_common: the shared Long Sword bank; its row 61 ends a GU attack. */
 static GuSound gu_cloth[3]; /* the worn armor's rustle while running */
 static unsigned gu_cloth_heard[3];
 static unsigned gu_sfx_breaks; /* loading breaks when the banks were saved */
 
-enum { G_STEP,G_PLANT,G_LAND,G_FADE,G_PRE,G_SWING,G_CLOTH };
+enum { G_STEP,G_PLANT,G_LAND,G_FADE,G_PRE,G_SWING,G_CLOTH,G_SETTLE };
 typedef struct {unsigned short source,frame,kind;} GuCue;
 /* Swings sit 2-3 frames before each clip's hit event. */
 static const GuCue gu_cues[]={
@@ -33,8 +34,8 @@ static const GuCue gu_cues[]={
     /* Iai Slash (hits 13 and 33) */
     {307,5,G_STEP},{307,10,G_PRE},{307,11,G_SWING},{307,24,G_STEP},{307,30,G_PRE},{307,31,G_SWING},
     /* Iai Spirit Slash (hit 17): one swing, the fade slash's */
-    {308,9,G_PLANT},{308,15,G_FADE},{309,9,G_PLANT},{309,15,G_FADE},
-    {310,9,G_PLANT},{310,15,G_FADE},{311,9,G_PLANT},{311,15,G_FADE},
+    {308,9,G_PLANT},{308,9,G_FADE},{309,9,G_PLANT},{309,9,G_FADE},
+    {310,9,G_PLANT},{310,9,G_FADE},{311,9,G_PLANT},{311,9,G_FADE},
     /* Armor rustle (foley) as the body moves */
     {140,60,G_CLOTH},{170,24,G_CLOTH},{170,82,G_CLOTH},
     {357,18,G_CLOTH},{363,24,G_CLOTH},{364,24,G_CLOTH},{367,24,G_CLOTH},
@@ -66,7 +67,7 @@ static void gu_sfx_capture(void *voice)
     if(!a)return;
     if(gu_sfx_actor!=world_audio_live_actor||gu_sfx_area!=world_audio_live_epoch||
        gu_sfx_breaks!=world_load_breaks){
-        gu_step.bank=gu_plant.bank=gu_land.bank=gu_weapon=0;
+        gu_step.bank=gu_plant.bank=gu_land.bank=gu_weapon=gu_common=0;
         gu_cloth[0].bank=gu_cloth[1].bank=gu_cloth[2].bank=0;
         gu_sfx_actor=world_audio_live_actor;gu_sfx_area=world_audio_live_epoch;
         gu_sfx_breaks=world_load_breaks;
@@ -103,6 +104,7 @@ static void gu_sfx_capture(void *voice)
     }
     if(word(voice,20)!=world_audio_live_actor)return; /* the hunter's own sounds only */
     if(gu_is_weapon(bank))gu_weapon=bank;
+    else if(gu_path_starts(bank,"sound\\se\\pl\\wp\\swo\\com\\"))gu_common=bank;
     else if(gu_is_step(bank)){
         if(motion==0x567)gu_land=(GuSound){bank,row};
         else if(u16(a,STATE)==16)gu_plant=(GuSound){bank,row};
@@ -170,7 +172,10 @@ static void gu_sfx_settle(void *a)
     gu_cue_source=0;
     if(!was_moving)return;
     was_moving=0;
-    if(u16(a,STATE)!=1)gu_sfx_rustle(a);
+    if(u16(a,STATE)==1)return;
+    gu_sfx_rustle(a);
+    if(gu_sfx_current()&&gu_path_starts(gu_common,"sound\\se\\pl\\wp\\swo\\com\\"))
+        gu_sfx_emit(a,(GuSound){gu_common,61},G_SETTLE);
 }
 static void gu_sfx_tick(void *a)
 {
@@ -178,8 +183,11 @@ static void gu_sfx_tick(void *a)
     float frame=real(a,FRAME);
     if(gu_cue_source!=world.source||frame<previous){
         gu_cue_source=world.source;previous=world_entry_start-.5f;
-        /* Rustle as Foresight, Spirit Thrust or Special Sheathe begins. */
-        if(world.source==140||world.source==170||world.source==306)gu_sfx_rustle(a);
+        /* Start sounds for Foresight, Spirit Thrust and Special Sheathe. */
+        if(world.source==140||world.source==170||world.source==306){
+            gu_sfx_rustle(a);
+            if(gu_sfx_current())gu_sfx_play(a,G_PRE); /* as a GU stab starts */
+        }
     }
     unsigned current=gu_sfx_current();
     for(unsigned i=0;i<GU_CUE_COUNT;++i)
