@@ -40,6 +40,9 @@ static u32 (*world_audio_original_position)(void *);
 static unsigned world_audio_live_actor,world_audio_live_epoch;
 typedef struct {unsigned serial,actor,epoch;} WAudioSpatialVoice;
 static WAudioSpatialVoice world_audio_spatial_voices[128];
+#if ML_GU_FX_LOG
+#include "gu_sfx_probe.inc"
+#endif
 static unsigned world_audio_weapon_point(void *a,unsigned request,float *point)
 {
     if(request>=WORLD_AUDIO_REQUEST_COUNT&&request<WORLD_IAI_ALIAS_END && request<world_audio_native_count)
@@ -59,6 +62,9 @@ static unsigned world_audio_weapon_point(void *a,unsigned request,float *point)
 }
 static u32 world_audio_position(void *voice)
 {
+#if ML_GU_FX_LOG
+    gu_sfx_probe(voice);
+#endif
     /* This native callback runs immediately before distance/panning is
      * evaluated. Only our private requests are changed; the normal mixer,
      * attenuation and voice lifecycle still belong to GU. */
@@ -132,6 +138,9 @@ static float iai_fade(float t,float start,float duration)
 static void (*world_original_impact_mix)(void *);
 static void world_impact_mix(void *voice)
 {
+#if ML_GU_FX_LOG
+    gu_sfx_probe(voice);
+#endif
     uptr owner=word(voice,0x14);
     if(world_audio_request && word(voice,12)==(uptr)world_audio_request){
         unsigned row=word(voice,16);
