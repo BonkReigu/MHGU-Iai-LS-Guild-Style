@@ -13,14 +13,14 @@ static GuSound gu_cloth[3]; /* the worn armor's rustle while running */
 static unsigned gu_cloth_heard[3];
 static GuSound gu_clank; /* the heavier armor sound GU plays partway through an attack */
 /* Volume of the mod's own armor sounds: 1 is GU's level. GU's own are not touched. */
-#define GU_ARMOR_VOLUME 2.0f
+#define GU_ARMOR_VOLUME 1.4f
 /* Clip frames before the same layer may play again. A new start cuts off the one
  * still playing, so closer cues are skipped. */
 #define GU_ARMOR_GAP 15.f
 static unsigned gu_armor_owner[4]; /* one voice owner per layer: 3 rustle, 1 heavy */
 static unsigned gu_sfx_breaks; /* loading breaks when the banks were saved */
 
-enum { G_STEP,G_PLANT,G_LAND,G_FADE,G_PRE,G_SWING,G_CLOTH,G_SETTLE,G_CLANK };
+enum { G_STEP,G_PLANT,G_LAND,G_FADE,G_PRE,G_SWING,G_CLOTH,G_CLANK };
 typedef struct {unsigned short source,frame,kind;} GuCue;
 /* Swings sit 2-3 frames before each clip's hit event. */
 static const GuCue gu_cues[]={
@@ -42,21 +42,11 @@ static const GuCue gu_cues[]={
     /* Iai Spirit Slash (hit 17): one swing, the fade slash's */
     {308,9,G_PLANT},{308,9,G_FADE},{309,9,G_PLANT},{309,9,G_FADE},
     {310,9,G_PLANT},{310,9,G_FADE},{311,9,G_PLANT},{311,9,G_FADE},
-    /* Armor rustle (foley) as the body moves */
-    {140,60,G_CLOTH},{170,24,G_CLOTH},{170,82,G_CLOTH},
-    {357,18,G_CLOTH},{363,24,G_CLOTH},{364,24,G_CLOTH},{367,24,G_CLOTH},
-    {174,2,G_CLOTH},{306,21,G_CLOTH},{307,10,G_CLOTH},{307,30,G_CLOTH},
-    {308,15,G_CLOTH},{309,15,G_CLOTH},{310,15,G_CLOTH},{311,15,G_CLOTH},
-    /* ...and with each dodge, landing and step, as GU does */
-    {140,6,G_CLOTH},{140,20,G_CLOTH},{170,47,G_CLOTH},{170,71,G_CLOTH},{307,5,G_CLOTH},{307,24,G_CLOTH},
-    {308,4,G_CLOTH},{309,4,G_CLOTH},{310,4,G_CLOTH},{311,4,G_CLOTH},
-    /* Heavier armor sound as the body recovers, about 25 frames after the swing */
-    {140,85,G_CLANK},{170,108,G_CLANK},{174,26,G_CLANK},{306,34,G_CLANK},{307,56,G_CLANK},
-    {308,40,G_CLANK},{309,40,G_CLANK},{310,40,G_CLANK},{311,40,G_CLANK},
-    /* End sounds, while the clip is still playing: moves usually hand back to
-     * GU well before the clip's last frame. */
-    {140,145,G_SETTLE},{170,105,G_SETTLE},{174,90,G_SETTLE},{307,100,G_SETTLE},
-    {308,135,G_SETTLE},{309,135,G_SETTLE},{310,135,G_SETTLE},{311,135,G_SETTLE},
+    /* Armor, as on GU attacks: a rustle as the move starts, the heavier sound
+     * after it on thrust and sheathe. The closing rustle is in gu_sfx_settle. */
+    {140,18,G_CLOTH},{170,18,G_CLOTH},{306,18,G_CLOTH},{307,8,G_CLOTH},
+    {308,12,G_CLOTH},{309,12,G_CLOTH},{310,12,G_CLOTH},{311,12,G_CLOTH},
+    {170,40,G_CLANK},{306,40,G_CLANK},
 };
 #define GU_CUE_COUNT (sizeof(gu_cues)/sizeof(gu_cues[0]))
 
@@ -205,19 +195,18 @@ static void gu_sfx_rustle(void *a)
     }
 }
 static unsigned gu_cue_source; /* clip whose cues are running; 0 between moves */
-static unsigned gu_end_played; /* this clip already played its end sounds */
-/* Runs every update: end sounds for a move left before its end cue. GU often
- * stays in the attack state while recovering, so only rolls (own sound) are
- * skipped. */
+/* Runs every update: the closing rustle, once the hunter is back to neutral after
+ * a World move. A roll, a hit or a new attack first means no closing rustle. */
 static void gu_sfx_settle(void *a)
 {
-    static unsigned was_moving;
-    if(world.move){was_moving=1;return;}
+    static unsigned pending;
+    if(world.move){pending=1;return;}
     gu_cue_source=0;
-    if(!was_moving)return;
-    was_moving=0;
-    if(!gu_end_played&&u16(a,STATE)!=1)gu_sfx_rustle(a);
-    gu_end_played=0;
+    if(!pending)return;
+    unsigned state=u16(a,STATE);
+    if(state==16)return; /* still recovering */
+    pending=0;
+    if((state==1||state==2)&&u16(a,ACTION)<=5)gu_sfx_rustle(a);
 }
 static void gu_sfx_tick(void *a)
 {
@@ -225,17 +214,11 @@ static void gu_sfx_tick(void *a)
     float frame=real(a,FRAME);
     if(gu_cue_source!=world.source||frame<previous){
         gu_cue_source=world.source;previous=world_entry_start-.5f;
-        gu_end_played=0;
-        /* Rustle as Foresight, Spirit Thrust or Special Sheathe begins. */
-        if(world.source==140||world.source==170||world.source==306){
-            gu_sfx_rustle(a);
-        }
     }
     unsigned current=gu_sfx_current();
     for(unsigned i=0;i<GU_CUE_COUNT;++i)
         if(gu_cues[i].source==gu_cue_source&&previous<gu_cues[i].frame&&frame>=gu_cues[i].frame){
             if(gu_cues[i].kind==G_CLOTH)gu_sfx_rustle(a);
-            else if(gu_cues[i].kind==G_SETTLE){gu_sfx_rustle(a);gu_end_played=1;}
             else if(gu_cues[i].kind==G_CLANK){if(current)gu_sfx_armor(a,gu_clank,3);}
             else if(current)gu_sfx_play(a,gu_cues[i].kind);
         }
