@@ -12,9 +12,12 @@ static unsigned gu_weapon,gu_sfx_actor,gu_sfx_area;
 static GuSound gu_cloth[3]; /* the worn armor's rustle while running */
 static unsigned gu_cloth_heard[3];
 static GuSound gu_clank; /* the heavier armor sound GU plays partway through an attack */
-/* Copies of each armor sound started together. GU's rustle is soft and gets lost
- * under the World sounds; set 1 for GU's own level. */
-#define GU_ARMOR_COPIES 2
+/* Volume of the mod's own armor sounds: 1 is GU's level. GU's own are not touched. */
+#define GU_ARMOR_VOLUME 2.0f
+/* Clip frames before the same layer may play again. A new start cuts off the one
+ * still playing, so closer cues are skipped. */
+#define GU_ARMOR_GAP 15.f
+static unsigned gu_armor_owner[4]; /* one voice owner per layer: 3 rustle, 1 heavy */
 static unsigned gu_sfx_breaks; /* loading breaks when the banks were saved */
 
 enum { G_STEP,G_PLANT,G_LAND,G_FADE,G_PRE,G_SWING,G_CLOTH,G_SETTLE,G_CLANK };
@@ -74,8 +77,23 @@ static unsigned gu_is_weapon(unsigned bank)
 static unsigned gu_is_cloth(unsigned bank){return gu_path_starts(bank,"sound\\se\\pl\\arm\\");}
 static unsigned gu_is_step(unsigned bank){return gu_path_starts(bank,"sound\\se\\pl\\fs\\");}
 
+static void gu_sfx_boost(void *voice)
+{
+    static struct {unsigned serial;float base,set;} loud[128];
+    void *manager=*(void **)(main_base+0x2126d8c);
+    uptr owner=word(voice,0x14),first=(uptr)manager+64,at=(uptr)voice;
+    if(owner<(uptr)gu_armor_owner||owner>=(uptr)(gu_armor_owner+4))return;
+    if(!manager||at<first||(at-first)%2784||(at-first)/2784>=128)return;
+    unsigned slot=(at-first)/2784,serial=word(voice,52)+1u;
+    float now=real(voice,0x78);
+    /* A new voice, or the game changed the volume: that value is the new base. */
+    if(loud[slot].serial!=serial||now!=loud[slot].set){loud[slot].serial=serial;loud[slot].base=now;}
+    loud[slot].set=loud[slot].base*GU_ARMOR_VOLUME;
+    set_real(voice,0x78,loud[slot].set);
+}
 static void gu_sfx_capture(void *voice)
 {
+    gu_sfx_boost(voice);
     void *a=(void *)(uptr)world_audio_live_actor;
     if(!a)return;
     if(gu_sfx_actor!=world_audio_live_actor||gu_sfx_area!=world_audio_live_epoch||
@@ -112,7 +130,7 @@ static void gu_sfx_capture(void *voice)
                 for(unsigned k=1;k<3;++k)if(gu_cloth_heard[k]<gu_cloth_heard[i])i=k;
             }
             gu_cloth[i]=(GuSound){bank,row};gu_cloth_heard[i]=sample_sequence;
-        }else if(u16(a,STATE)==16&&d2<250.f*250.f){
+        }else if(gu_cloth[0].bank&&u16(a,STATE)==16&&d2<250.f*250.f){ /* rustle known first */
             /* An armor sound in an attack that is not part of the running rustle. */
             unsigned i=0;
             while(i<3&&gu_cloth[i].bank!=bank)++i;
@@ -161,16 +179,18 @@ static void gu_sfx_play(void *a,unsigned kind)
 static void gu_sfx_armor(void *a,GuSound s,unsigned layer)
 {
     /* Not gu_sfx_emit: armor rows started that way could not be heard. Use the
-     * queue the Iai impact sounds use, with one voice owner per layer and copy. */
-    static unsigned owner[4][GU_ARMOR_COPIES];
+     * queue the Iai impact sounds use. */
+    static struct {unsigned source;float frame;} last[4];
     void *manager=*(void **)(main_base+0x1896f38);
     if(!manager||!gu_is_cloth(s.bank))return;
+    float frame=real(a,FRAME),since=frame-last[layer].frame;
+    if(world.move&&last[layer].source==world.source&&since>=0&&since<GU_ARMOR_GAP)return;
+    last[layer].source=world.move?world.source:0;last[layer].frame=frame;
     float pos[5]={real(a,0x40),real(a,0x44),real(a,0x48),0,0};
     typedef uptr (*Queue)(void *,void *,unsigned,uptr,const float *,int,int,int,uptr,uptr,int);
-    for(unsigned c=0;c<GU_ARMOR_COPIES;++c)
-        ((Queue)(main_base+0xbf07c4))(manager,(void *)(uptr)s.bank,s.row,
-                                      (uptr)&owner[layer][c],pos,0,1,1,0,0,0);
-    log_event("gu_sfx",layer==3?G_CLANK:G_CLOTH,s.row,layer,(u32)real(a,FRAME));
+    ((Queue)(main_base+0xbf07c4))(manager,(void *)(uptr)s.bank,s.row,
+                                  (uptr)&gu_armor_owner[layer],pos,0,1,1,0,0,0);
+    log_event("gu_sfx",layer==3?G_CLANK:G_CLOTH,s.row,layer,(u32)frame);
 }
 static void gu_sfx_rustle(void *a)
 {
