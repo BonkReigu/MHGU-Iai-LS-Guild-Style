@@ -41,6 +41,10 @@ static const GuCue gu_cues[]={
     {357,18,G_CLOTH},{363,24,G_CLOTH},{364,24,G_CLOTH},{367,24,G_CLOTH},
     {174,2,G_CLOTH},{306,21,G_CLOTH},{307,10,G_CLOTH},{307,30,G_CLOTH},
     {308,15,G_CLOTH},{309,15,G_CLOTH},{310,15,G_CLOTH},{311,15,G_CLOTH},
+    /* End sounds, while the clip is still playing: moves usually hand back to
+     * GU well before the clip's last frame. */
+    {140,145,G_SETTLE},{170,105,G_SETTLE},{174,90,G_SETTLE},{307,100,G_SETTLE},
+    {308,135,G_SETTLE},{309,135,G_SETTLE},{310,135,G_SETTLE},{311,135,G_SETTLE},
 };
 #define GU_CUE_COUNT (sizeof(gu_cues)/sizeof(gu_cues[0]))
 
@@ -163,8 +167,16 @@ static void gu_sfx_rustle(void *a)
     }
 }
 static unsigned gu_cue_source; /* clip whose cues are running; 0 between moves */
-/* Runs every update: one rustle as a World move ends. GU often stays in the
- * attack state while recovering, so only rolls (own sound) are skipped. */
+static unsigned gu_end_played; /* this clip already played its end sounds */
+static void gu_sfx_end(void *a)
+{
+    gu_sfx_rustle(a);
+    if(gu_sfx_current()&&gu_path_starts(gu_common,"sound\\se\\pl\\wp\\swo\\com\\"))
+        gu_sfx_emit(a,(GuSound){gu_common,61},G_SETTLE);
+}
+/* Runs every update: end sounds for a move left before its end cue. GU often
+ * stays in the attack state while recovering, so only rolls (own sound) are
+ * skipped. */
 static void gu_sfx_settle(void *a)
 {
     static unsigned was_moving;
@@ -172,10 +184,8 @@ static void gu_sfx_settle(void *a)
     gu_cue_source=0;
     if(!was_moving)return;
     was_moving=0;
-    if(u16(a,STATE)==1)return;
-    gu_sfx_rustle(a);
-    if(gu_sfx_current()&&gu_path_starts(gu_common,"sound\\se\\pl\\wp\\swo\\com\\"))
-        gu_sfx_emit(a,(GuSound){gu_common,61},G_SETTLE);
+    if(!gu_end_played&&u16(a,STATE)!=1)gu_sfx_end(a);
+    gu_end_played=0;
 }
 static void gu_sfx_tick(void *a)
 {
@@ -183,6 +193,7 @@ static void gu_sfx_tick(void *a)
     float frame=real(a,FRAME);
     if(gu_cue_source!=world.source||frame<previous){
         gu_cue_source=world.source;previous=world_entry_start-.5f;
+        gu_end_played=0;
         /* Start sounds for Foresight, Spirit Thrust and Special Sheathe. */
         if(world.source==140||world.source==170||world.source==306){
             gu_sfx_rustle(a);
@@ -193,6 +204,7 @@ static void gu_sfx_tick(void *a)
     for(unsigned i=0;i<GU_CUE_COUNT;++i)
         if(gu_cues[i].source==gu_cue_source&&previous<gu_cues[i].frame&&frame>=gu_cues[i].frame){
             if(gu_cues[i].kind==G_CLOTH)gu_sfx_rustle(a);
+            else if(gu_cues[i].kind==G_SETTLE){gu_sfx_end(a);gu_end_played=1;}
             else if(current)gu_sfx_play(a,gu_cues[i].kind);
         }
     previous=frame;
