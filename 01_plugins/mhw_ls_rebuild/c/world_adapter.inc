@@ -735,15 +735,10 @@ static unsigned world_request(void *a,unsigned state,unsigned action,unsigned fl
     if(world_floor_depth&&world_air_owner(a)&&state==64&&action==33)return 1;
     /* GU has already queried the floor at the new X/Z. Its normal snap
      * ends at 30 units; extend only the bound Foresight's ordinary fall. */
-    if(world_floor_depth&&world.move==W_FORESIGHT&&world_bound&&world_bound_actor==(u32)(uptr)a&&
-       u16(a,STATE)==16&&u16(a,ACTION)==w_action(W_FORESIGHT)&&u16(a,MOTION)==0x500+world.slot&&
-       state==4&&action==1){
-        float floor=real(a,0x10f0),drop=real(a,0x44)-floor;
-        if(drop>0&&drop<=120){
-            set_real(a,0x44,floor);set_real(a,0x1014,0);
-            *(unsigned char *)((uptr)a+0x2505)=0;
-            log_event("world_step_down",(u32)(uptr)a,(u32)(drop*100),action,(u32)real(a,FRAME));return 1;
-        }
+    if(world_floor_depth&&world.move&&!world_air_owner(a)&&world_bound&&
+       world_bound_actor==(u32)(uptr)a&&u16(a,STATE)==16&&u16(a,ACTION)==w_action(world.move)&&
+       u16(a,MOTION)==0x500+world.slot&&state==4&&action==1&&world_ledge_hold(a)){
+        log_event("world_step_down",(u32)(uptr)a,world.move,action,(u32)real(a,FRAME));return 1;
     }
     if(world_damage_depth&&world_armor>0&&(int16_t)u16(a,HP)>0&&
        (state==4||state==8||state==64))return 1;

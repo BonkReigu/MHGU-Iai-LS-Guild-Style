@@ -7,6 +7,33 @@
 static NativeCall world_original_floor;
 static unsigned world_air_owned,world_air_actor,world_air_epoch,world_down_applied;
 static unsigned world_floor_depth,world_saved_mode,world_saved_tag;
+/* Last position with floor underfoot during a World move, for ledges. */
+static struct { unsigned actor,area; float x,y,z,floor; } world_footing;
+static void world_footing_save(void *a)
+{
+    float y=real(a,0x44),floor=real(a,0x10f0);
+    if(!(y-floor<=31.f&&floor-y<=31.f))return;
+    world_footing.actor=(u32)(uptr)a;world_footing.area=byte(a,AREA);
+    world_footing.x=real(a,0x40);world_footing.y=y;
+    world_footing.z=real(a,0x48);world_footing.floor=floor;
+}
+/* GU wants to start an ordinary fall during a World move, which would cancel
+ * it. Step down small drops; at a higher ledge stay on the edge. */
+static unsigned world_ledge_hold(void *a)
+{
+    float y=real(a,0x44),floor=real(a,0x10f0),drop=y-floor;
+    if(drop>0&&drop<=120){
+        set_real(a,0x44,floor);
+    }else if(drop>120&&world_footing.actor==(u32)(uptr)a&&world_footing.area==byte(a,AREA)){
+        float dx=real(a,0x40)-world_footing.x,dz=real(a,0x48)-world_footing.z;
+        if(dx*dx+dz*dz>200.f*200.f)return 0; /* stale position: never teleport */
+        set_real(a,0x40,world_footing.x);set_real(a,0x48,world_footing.z);
+        set_real(a,0x44,world_footing.y);set_real(a,0x10f0,world_footing.floor);
+    }else return 0;
+    set_real(a,0x1014,0);
+    *(unsigned char *)((uptr)a+0x2505)=0;
+    return 1;
+}
 static float world_saved_gravity;
 static float world_rise_dx,world_rise_dz,world_rise_hold;
 static unsigned world_air_sample;
@@ -176,8 +203,19 @@ static u32 world_floor(void *a,u32 b,u32 c,u32 d)
     world_fade_step_floor(a);
     unsigned owned=local_guild(a)&&world.actor==(u32)(uptr)a&&world.move&&
         world.epoch==byte(a,AREA)&&(world_air_owner(a)||world.move==W_FORESIGHT);
-    if(!owned)return world_original_floor(a,b,c,d);
+    /* Footing is saved only after GU's floor query: before it, X/Z may already
+     * be past a ledge. It is kept outside moves too, to cover a first frame. */
+    unsigned local=local_guild(a)&&world.actor==(u32)(uptr)a&&world.epoch==byte(a,AREA);
+    if(!owned){
+        if(!local)return world_original_floor(a,b,c,d);
+        if(world.move)++world_floor_depth;
+        u32 held=world_original_floor(a,b,c,d);
+        if(world.move)--world_floor_depth;
+        world_footing_save(a);return held;
+    }
     world_physics_tick(a);++world_floor_depth;
     u32 result=world_original_floor(a,b,c,d);
-    --world_floor_depth;return result;
+    --world_floor_depth;
+    if(!world_air_owner(a))world_footing_save(a);
+    return result;
 }

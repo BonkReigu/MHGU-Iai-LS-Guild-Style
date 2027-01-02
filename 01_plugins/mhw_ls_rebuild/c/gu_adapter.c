@@ -91,6 +91,7 @@ static void ml_pad_read(void)
          ((raw&0x4000)?ML_B:0)|((raw&0x8000)?ML_Y:0)|((raw&0x800)?ML_ZR:0);
     pad_valid=1;
 }
+static unsigned world_load_breaks; /* counts loading breaks and area changes */
 void ml_pad_refresh(void){++sample_sequence;ml_pad_read();}
 static unsigned local_guild(void *a)
 {

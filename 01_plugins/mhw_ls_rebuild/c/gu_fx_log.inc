@@ -202,9 +202,14 @@ static void gu_fx_log_tick(void *a)
      * break or an area change. */
     static void *seen_actor;
     static unsigned seen_area,seen_sample;
-    if(a!=seen_actor||byte(a,AREA)!=seen_area||sample_sequence-seen_sample>8)
+    if(a!=seen_actor||byte(a,AREA)!=seen_area||sample_sequence-seen_sample>8){
         for(unsigned i=0;i<GU_SPLASH_N;++i)gu_splash_cap[i].valid=0;
+        ++world_load_breaks; /* saved sound banks are dropped too */
+    }
     seen_actor=a;seen_area=byte(a,AREA);seen_sample=sample_sequence;
+#if ML_GU_SPLASH && WORLD_AUDIO_WEAPON
+    gu_sfx_settle(a);
+#endif
     if(gu_fx_state || !word(a,0x13cc))return;
     gu_fx_state=1;
     uptr *vt=*(uptr **)a;

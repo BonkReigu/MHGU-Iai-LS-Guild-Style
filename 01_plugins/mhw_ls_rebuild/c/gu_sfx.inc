@@ -4,23 +4,24 @@
  *   plant:  the latest footstep of a GU attack
  *   land:   the landing footstep of a backward fade slash
  *   weapon: the equipped Long Sword's own sound bank
- * Until both a run step and a weapon sound have been heard, the World sounds stay. */
+ * These are layered on the World sounds, which always play. GU's are added once
+ * both a run step and a weapon sound have been heard. */
 typedef struct {unsigned bank,row;} GuSound;
 static GuSound gu_step,gu_plant,gu_land;
 static unsigned gu_weapon,gu_sfx_actor,gu_sfx_area;
-/* Weapon sounds of the latest Spirit Roundslash, with the frames they played on. */
-static struct {unsigned row,frame;} gu_round[3];
-static unsigned gu_round_count;
+static GuSound gu_cloth[2]; /* the worn armor's rustle while running */
+static unsigned gu_cloth_heard[2];
+static unsigned gu_sfx_breaks; /* loading breaks when the banks were saved */
 
-enum { G_STEP,G_PLANT,G_LAND,G_WIND,G_PRE,G_SWING };
+enum { G_STEP,G_PLANT,G_LAND,G_FADE,G_PRE,G_SWING,G_CLOTH };
 typedef struct {unsigned short source,frame,kind;} GuCue;
 /* Swings sit 2-3 frames before each clip's hit event. */
 static const GuCue gu_cues[]={
     /* Foresight Slash: dodge swing and landing, then the counter (hit 70) with the
      * single swing of the upward slash that follows a thrust, led ahead of the hit */
     {140,6,G_PRE},{140,20,G_LAND},{140,66,G_PLANT},{140,60,G_SWING},
-    /* Spirit Thrust: back-step, running steps, thrust (hit 84) */
-    {170,24,G_PLANT},{170,36,G_STEP},{170,47,G_STEP},{170,59,G_STEP},{170,71,G_STEP},
+    /* Spirit Thrust: back-step and thrust (hit 84); no run steps while readying */
+    {170,24,G_PLANT},
     {170,81,G_PRE},{170,82,G_SWING},{170,92,G_PLANT},
     /* Thrust links */
     {357,18,G_PLANT},{363,24,G_PLANT},{364,24,G_PLANT},{367,24,G_PLANT},
@@ -30,11 +31,14 @@ static const GuCue gu_cues[]={
     {306,21,G_PLANT},
     /* Iai Slash (hits 13 and 33) */
     {307,5,G_STEP},{307,10,G_PRE},{307,11,G_SWING},{307,24,G_STEP},{307,30,G_PRE},{307,31,G_SWING},
-    /* Iai Spirit Slash (hit 17) */
-    {308,4,G_WIND},{308,9,G_PLANT},{308,14,G_PRE},{308,15,G_SWING},
-    {309,4,G_WIND},{309,9,G_PLANT},{309,14,G_PRE},{309,15,G_SWING},
-    {310,4,G_WIND},{310,9,G_PLANT},{310,14,G_PRE},{310,15,G_SWING},
-    {311,4,G_WIND},{311,9,G_PLANT},{311,14,G_PRE},{311,15,G_SWING},
+    /* Iai Spirit Slash (hit 17): one swing, the fade slash's */
+    {308,9,G_PLANT},{308,15,G_FADE},{309,9,G_PLANT},{309,15,G_FADE},
+    {310,9,G_PLANT},{310,15,G_FADE},{311,9,G_PLANT},{311,15,G_FADE},
+    /* Armor rustle (foley) as the body moves */
+    {140,6,G_CLOTH},{140,60,G_CLOTH},{170,24,G_CLOTH},{170,82,G_CLOTH},
+    {357,18,G_CLOTH},{363,24,G_CLOTH},{364,24,G_CLOTH},{367,24,G_CLOTH},
+    {174,2,G_CLOTH},{306,21,G_CLOTH},{307,10,G_CLOTH},{307,30,G_CLOTH},
+    {308,15,G_CLOTH},{309,15,G_CLOTH},{310,15,G_CLOTH},{311,15,G_CLOTH},
 };
 #define GU_CUE_COUNT (sizeof(gu_cues)/sizeof(gu_cues[0]))
 
@@ -52,15 +56,19 @@ static unsigned gu_is_weapon(unsigned bank)
     char first=((const char *)(uptr)bank+8)[19];
     return first>='0'&&first<='9';
 }
+static unsigned gu_is_cloth(unsigned bank){return gu_path_starts(bank,"sound\\se\\pl\\arm\\");}
 static unsigned gu_is_step(unsigned bank){return gu_path_starts(bank,"sound\\se\\pl\\fs\\");}
 
 static void gu_sfx_capture(void *voice)
 {
     void *a=(void *)(uptr)world_audio_live_actor;
-    if(!a||word(voice,20)!=world_audio_live_actor)return; /* the hunter's own sounds only */
-    if(gu_sfx_actor!=world_audio_live_actor||gu_sfx_area!=world_audio_live_epoch){
-        gu_step.bank=gu_plant.bank=gu_land.bank=gu_weapon=gu_round_count=0;
+    if(!a)return;
+    if(gu_sfx_actor!=world_audio_live_actor||gu_sfx_area!=world_audio_live_epoch||
+       gu_sfx_breaks!=world_load_breaks){
+        gu_step.bank=gu_plant.bank=gu_land.bank=gu_weapon=0;
+        gu_cloth[0].bank=gu_cloth[1].bank=0;
         gu_sfx_actor=world_audio_live_actor;gu_sfx_area=world_audio_live_epoch;
+        gu_sfx_breaks=world_load_breaks;
     }
     /* This runs every frame a voice plays: judge each voice only when it starts,
      * or a step still ringing would be refiled under the next action. */
@@ -73,34 +81,38 @@ static void gu_sfx_capture(void *voice)
     seen[slot]=serial+1u;
     if(world.move)return;
     unsigned bank=word(voice,12),row=word(voice,16),motion=u16(a,MOTION);
-    if(gu_is_weapon(bank)){
-        if(bank!=gu_weapon){gu_weapon=bank;gu_round_count=0;}
-        float f=real(a,FRAME);
-        if(motion==0x57f&&f<100){ /* roundslash, before its sheathe */
-            unsigned at_=(unsigned)f,fresh=gu_round_count&&at_<gu_round[gu_round_count-1].frame;
-            for(unsigned i=0;i<gu_round_count;++i)if(gu_round[i].row==row)fresh=1;
-            if(fresh)gu_round_count=0;
-            if(gu_round_count<3){
-                gu_round[gu_round_count].row=row;gu_round[gu_round_count].frame=at_;++gu_round_count;
-            }
+    unsigned running=motion==3||motion==4||motion==0x503||motion==0x504;
+    if(gu_is_cloth(bank)){
+        /* Another object plays these, so take only ones right at the hunter. */
+        float d2=0;
+        for(unsigned k=0;k<3;++k){float d=real(voice,64+4*k)-real(a,0x40+4*k);d2+=d*d;}
+        if(running&&d2<250.f*250.f){
+            /* Keep the two layers heard most recently, so an occasional third
+             * sound or a change of armor corrects itself while running. */
+            unsigned i=gu_cloth[0].bank==bank?0:gu_cloth[1].bank==bank?1:
+                       !gu_cloth[0].bank?0:!gu_cloth[1].bank?1:
+                       gu_cloth_heard[0]<=gu_cloth_heard[1]?0:1;
+            gu_cloth[i]=(GuSound){bank,row};gu_cloth_heard[i]=sample_sequence;
         }
+        return;
     }
+    if(word(voice,20)!=world_audio_live_actor)return; /* the hunter's own sounds only */
+    if(gu_is_weapon(bank))gu_weapon=bank;
     else if(gu_is_step(bank)){
         if(motion==0x567)gu_land=(GuSound){bank,row};
         else if(u16(a,STATE)==16)gu_plant=(GuSound){bank,row};
         else if(motion==3||motion==4||motion==0x503||motion==0x504)gu_step=(GuSound){bank,row};
     }
 }
-static unsigned gu_sfx_ready(void)
+static unsigned gu_sfx_current(void)
 {
     return gu_sfx_actor==world_audio_live_actor&&gu_sfx_area==world_audio_live_epoch&&
-           gu_is_step(gu_step.bank)&&gu_is_weapon(gu_weapon);
+           gu_sfx_breaks==world_load_breaks;
 }
-static unsigned gu_sfx_replaces(unsigned source)
+static unsigned gu_sfx_ready(void)
 {
-    if(!gu_sfx_ready())return 0;
-    for(unsigned i=0;i<GU_CUE_COUNT;++i)if(gu_cues[i].source==source)return 1;
-    return 0;
+    return gu_sfx_current()&&
+           gu_is_step(gu_step.bank)&&gu_is_weapon(gu_weapon);
 }
 static void gu_sfx_emit(void *a,GuSound s,unsigned kind)
 {
@@ -115,7 +127,8 @@ static void gu_sfx_emit(void *a,GuSound s,unsigned kind)
 }
 static void gu_sfx_play(void *a,unsigned kind)
 {
-    static const unsigned rows[]={0,0,0,5,4,1}; /* weapon bank rows seen on GU attacks */
+    /* Weapon bank rows seen on GU attacks; 7 is the backward fade slash's swing. */
+    static const unsigned rows[]={0,0,0,7,4,1};
     GuSound s={gu_weapon,rows[kind]};
     if(kind==G_STEP)s=gu_step;
     else if(kind==G_PLANT||kind==G_LAND){ /* same ground surface as the last run step */
@@ -124,23 +137,40 @@ static void gu_sfx_play(void *a,unsigned kind)
     }
     gu_sfx_emit(a,s,kind);
 }
+static void gu_sfx_rustle(void *a)
+{
+    if(!gu_sfx_current())return;
+    for(unsigned i=0;i<2;++i)
+        if(gu_is_cloth(gu_cloth[i].bank))gu_sfx_emit(a,gu_cloth[i],G_CLOTH);
+}
+/* Runs every update: one rustle as a World move settles back into stance.
+ * Rolls (state 1) and follow-up attacks (state 16) bring their own sounds. */
+static void gu_sfx_settle(void *a)
+{
+    static unsigned was_moving,waited;
+    if(world.move){was_moving=1;waited=0;return;}
+    if(!was_moving)return;
+    unsigned state=u16(a,STATE);
+    if(state==16){
+        /* Give the move a few updates to end. Longer means a GU attack followed,
+         * which has its own rustle. */
+        if(++waited>3)was_moving=0;
+        return;
+    }
+    was_moving=0;
+    if(state!=1&&(byte(a,DRAWN)&1))gu_sfx_rustle(a);
+}
 static void gu_sfx_tick(void *a)
 {
     static unsigned source;
     static float previous;
     float frame=real(a,FRAME);
     if(source!=world.source||frame<previous){source=world.source;previous=world_entry_start-.5f;}
-    /* Iai Spirit Slash swings with the roundslash's sounds once one has been heard. */
-    unsigned round=source>=308&&source<=311&&gu_round_count;
-    if(gu_sfx_ready()){
-        for(unsigned i=0;i<GU_CUE_COUNT;++i)
-            if(gu_cues[i].source==source&&previous<gu_cues[i].frame&&frame>=gu_cues[i].frame&&
-               !(round&&gu_cues[i].kind>=G_WIND))
-                gu_sfx_play(a,gu_cues[i].kind);
-        for(unsigned i=0;round&&i<gu_round_count;++i){
-            float at_=8.f+(gu_round[i].frame-gu_round[0].frame); /* keeps GU's spacing */
-            if(previous<at_&&frame>=at_)gu_sfx_emit(a,(GuSound){gu_weapon,gu_round[i].row},G_SWING);
+    unsigned ready=gu_sfx_ready();
+    for(unsigned i=0;i<GU_CUE_COUNT;++i)
+        if(gu_cues[i].source==source&&previous<gu_cues[i].frame&&frame>=gu_cues[i].frame){
+            if(gu_cues[i].kind==G_CLOTH)gu_sfx_rustle(a);
+            else if(ready)gu_sfx_play(a,gu_cues[i].kind);
         }
-    }
     previous=frame;
 }

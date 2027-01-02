@@ -442,9 +442,6 @@ static void world_audio_tick(void *a)
         if((cue->work==2007&&!world.foresight_gauge)||((cue->request==25525||cue->work==2005)&&!world.rank))continue;
 #if WORLD_AUDIO_WEAPON
         if(!cue->work){
-#if ML_GU_SPLASH
-            if(gu_sfx_replaces(world.source))continue; /* GU sounds play instead */
-#endif
             world_audio_weapon(a,cue);continue;
         }
 #endif
